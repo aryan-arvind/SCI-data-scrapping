@@ -3,185 +3,314 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SCI Cause List — Live Extractor</title>
+  <title>SCI Cause List</title>
   <style>
     :root {
-      --bg: #f6f7f9;
-      --card: #ffffff;
-      --border: #dfe3ea;
-      --text: #1c2430;
-      --muted: #5d697a;
-      --accent: #1d4ed8;
-      --accent-soft: #eff4ff;
-      --warn-bg: #fff8eb;
-      --warn-border: #f3d299;
-      --badge-bg: #eef2f7;
+      --bg: #ffffff;
+      --surface: #fafafa;
+      --surface-hover: #f3f4f6;
+      --border: #e5e7eb;
+      --ink: #111827;
+      --muted: #6b7280;
+      --subtle: #9ca3af;
+      --navy: #0f3d6e;
+      --navy-soft: #eff6ff;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
     * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
     body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      color: var(--ink);
       background: var(--bg);
-      color: var(--text);
-      font-size: 14px;
+      font-size: 13px;
       line-height: 1.45;
+      display: flex;
+      flex-direction: column;
     }
-    header {
-      background: var(--card);
+
+    /* Top bar: ultra-minimal */
+    .topbar {
+      height: 46px;
+      flex-shrink: 0;
       border-bottom: 1px solid var(--border);
-      padding: 12px 20px;
+      padding: 0 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
+      gap: 16px;
+      background: var(--bg);
     }
-    .title-group h1 {
-      margin: 0;
-      font-size: 17px;
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      min-width: 0;
+    }
+    .brand strong {
+      font-size: 14px;
       font-weight: 600;
+      letter-spacing: -0.01em;
     }
-    .title-group p {
-      margin: 2px 0 0;
+    .brand a {
+      font-size: 12px;
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .brand a:hover { color: var(--ink); text-decoration: underline; }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
       font-size: 12px;
       color: var(--muted);
     }
-    .controls {
+
+    /* Buttons & inputs */
+    button, select, input {
+      font: inherit;
+      color: var(--ink);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 5px 10px;
+      font-size: 12.5px;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    button:hover { background: var(--surface-hover); }
+    button:disabled { opacity: 0.55; cursor: wait; }
+    button.active {
+      background: var(--ink);
+      color: #fff;
+      border-color: var(--ink);
+    }
+    .btn-refresh {
+      background: var(--ink);
+      color: #fff;
+      border-color: var(--ink);
+    }
+    .btn-refresh:hover { background: #1f2937; }
+
+    /* Main 3-column workbench */
+    .workbench {
+      flex: 1;
+      min-height: 0;
+      --pdf-width: 460px;
+      display: grid;
+      grid-template-columns: 260px minmax(300px, 1fr) 6px var(--pdf-width);
+    }
+    .resizer {
+      width: 6px;
+      cursor: col-resize;
+      background: var(--bg);
+      position: relative;
+      z-index: 5;
+      transition: background 0.12s;
+    }
+    .resizer::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 2px;
+      width: 1px;
+      background: var(--border);
+    }
+    .resizer:hover,
+    .resizer.dragging {
+      background: #e5e7eb;
+    }
+    .resizer:hover::before,
+    .resizer.dragging::before {
+      background: var(--navy);
+      width: 2px;
+      left: 2px;
+    }
+    @media (max-width: 1080px) {
+      .workbench {
+        grid-template-columns: 1fr;
+        height: auto;
+      }
+      .resizer { display: none; }
+      html, body { height: auto; }
+    }
+
+    /* Left sidebar: Cause List index */
+    .sidebar {
+      border-right: 1px solid var(--border);
+      background: var(--surface);
       display: flex;
-      align-items: center;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .sidebar-head {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
       gap: 8px;
     }
-    button, .btn-link {
-      border: 1px solid var(--border);
-      background: var(--card);
-      color: var(--text);
-      padding: 7px 12px;
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 13px;
-      font-weight: 500;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
+    .sidebar-title {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+    }
+    .filter-stack {
+      display: flex;
+      flex-direction: column;
       gap: 6px;
     }
-    button.primary {
-      background: var(--accent);
-      color: #fff;
-      border-color: var(--accent);
+    .filter-stack select {
+      width: 100%;
+      padding: 5px 8px;
+      font-size: 12px;
     }
-    button:disabled { opacity: 0.6; cursor: wait; }
-    button.active {
-      background: var(--accent-soft);
-      border-color: var(--accent);
-      color: var(--accent);
-    }
-    .container {
-      padding: 16px 20px;
-      max-width: 1680px;
-      margin: 0 auto;
-    }
-    .panel {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 14px 16px;
-      margin-bottom: 16px;
-    }
-    .section-header {
+    .kind-tabs {
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
+      gap: 4px;
       flex-wrap: wrap;
-      margin-bottom: 10px;
     }
-    .section-header h2 {
-      margin: 0;
-      font-size: 14px;
+    .kind-tab {
+      padding: 3px 8px;
+      font-size: 11.5px;
+      border-radius: 4px;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+    }
+    .kind-tab:hover { background: var(--surface-hover); color: var(--ink); }
+    .kind-tab.active {
+      background: var(--bg);
+      border-color: var(--border);
+      color: var(--ink);
       font-weight: 600;
     }
-    .muted { color: var(--muted); font-size: 12px; }
-    .links-grid {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
+
+    .list-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px;
     }
-    .date-pill {
+    .date-row {
+      width: 100%;
       display: flex;
       flex-direction: column;
       align-items: flex-start;
-      padding: 8px 12px;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      background: #fafbfc;
-      cursor: pointer;
-      min-width: 165px;
+      gap: 2px;
+      padding: 8px 10px;
+      border: 1px solid transparent;
+      border-radius: 5px;
+      background: transparent;
       text-align: left;
+      margin-bottom: 2px;
     }
-    .date-pill:hover { border-color: var(--accent); background: var(--accent-soft); }
-    .date-pill.selected {
-      border-color: var(--accent);
-      background: var(--accent-soft);
-      box-shadow: 0 0 0 1px var(--accent);
+    .date-row:hover { background: var(--surface-hover); }
+    .date-row.selected {
+      background: var(--bg);
+      border-color: var(--border);
+      box-shadow: inset 3px 0 0 var(--navy);
     }
-    .date-pill .pill-cat {
+    .date-row-top {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .date-main {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .tag {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 3px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      background: var(--surface);
+    }
+    .tag.main { color: var(--navy); border-color: #bfdbfe; background: var(--navy-soft); }
+    .date-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .sidebar-foot {
+      padding: 8px 12px;
+      border-top: 1px solid var(--border);
       font-size: 11px;
       color: var(--muted);
-      font-weight: 600;
-      text-transform: uppercase;
     }
-    .date-pill .pill-date {
-      font-size: 14px;
-      font-weight: 600;
-      color: var(--accent);
-      margin-top: 2px;
+
+    /* Center pane: Extracted data */
+    .center-pane {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
     }
-    .date-pill .pill-court {
-      font-size: 11px;
+    .pane-head {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: var(--bg);
+    }
+    .doc-title-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .doc-title-row h2 {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+    .doc-stats {
+      font-size: 12px;
       color: var(--muted);
-    }
-    .split-view {
-      display: grid;
-      grid-template-columns: 1.35fr 1fr;
-      gap: 16px;
-      align-items: start;
-    }
-    @media (max-width: 1080px) {
-      .split-view { grid-template-columns: 1fr; }
+      font-variant-numeric: tabular-nums;
     }
     .toolbar {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 10px;
+      gap: 6px;
       flex-wrap: wrap;
-      margin-bottom: 10px;
     }
-    input[type="text"], select {
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 7px 10px;
-      font-size: 13px;
-      background: #fff;
-      color: var(--text);
+    .toolbar input[type="text"] {
+      flex: 1;
+      min-width: 180px;
+      padding: 5px 9px;
     }
-    input[type="text"] { min-width: 240px; flex: 1; max-width: 380px; }
-    .meta-banner {
-      background: #f8fafc;
+    .btn-group {
+      display: inline-flex;
       border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 10px 12px;
-      margin-bottom: 12px;
-      font-size: 12.5px;
+      border-radius: 5px;
+      overflow: hidden;
     }
-    .meta-banner strong { display: block; font-size: 13.5px; }
-    .table-wrap {
-      overflow-x: auto;
-      max-height: 70vh;
-      overflow-y: auto;
-      border: 1px solid var(--border);
-      border-radius: 6px;
+    .btn-group button {
+      border: none;
+      border-radius: 0;
+      border-right: 1px solid var(--border);
+    }
+    .btn-group button:last-child { border-right: none; }
+
+    .data-scroll {
+      flex: 1;
+      overflow: auto;
+      min-height: 0;
     }
     table {
       width: 100%;
@@ -189,7 +318,7 @@
       font-size: 12.5px;
     }
     th, td {
-      padding: 9px 10px;
+      padding: 9px 12px;
       border-bottom: 1px solid var(--border);
       vertical-align: top;
       text-align: left;
@@ -197,176 +326,250 @@
     th {
       position: sticky;
       top: 0;
-      background: #f1f4f8;
+      background: var(--surface);
+      font-size: 11.5px;
       font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
       z-index: 1;
     }
-    tr:hover td { background: #fafcff; }
-    .badge {
-      display: inline-block;
-      background: var(--badge-bg);
-      color: var(--text);
-      border-radius: 4px;
-      padding: 2px 6px;
-      font-size: 11px;
-      font-weight: 600;
-      margin-top: 3px;
+    tr:hover td { background: var(--surface); }
+    .sno-cell {
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      width: 64px;
     }
-    .badge.connected { background: var(--warn-bg); border: 1px solid var(--warn-border); }
-    .vs { color: var(--muted); font-style: italic; font-size: 11.5px; margin: 3px 0; }
+    .sno-num { font-weight: 600; }
+    .page-ref { font-size: 11px; color: var(--subtle); }
+    .conn-label {
+      display: inline-block;
+      margin-top: 2px;
+      font-size: 10.5px;
+      color: var(--navy);
+      font-weight: 600;
+    }
+    .case-no { font-weight: 600; color: var(--ink); }
+    .sec-code {
+      display: inline-block;
+      margin-top: 2px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .versus {
+      font-size: 11px;
+      color: var(--subtle);
+      margin: 2px 0;
+    }
+    .remark-line {
+      margin-top: 4px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--navy);
+    }
     .ia-list {
       margin: 4px 0 0;
-      padding-left: 16px;
+      padding-left: 15px;
       color: var(--muted);
       font-size: 11.5px;
     }
-    .adv-block { margin-bottom: 6px; }
-    .adv-role { font-size: 11px; font-weight: 600; color: var(--muted); }
+    .adv-group { margin-bottom: 5px; }
+    .adv-lbl {
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--subtle);
+    }
+
     pre.json-box {
       margin: 0;
-      padding: 12px;
-      background: #0f172a;
-      color: #e2e8f0;
-      border-radius: 6px;
-      max-height: 70vh;
-      overflow: auto;
+      padding: 14px 16px;
+      font-family: var(--mono);
       font-size: 12px;
-      line-height: 1.45;
+      line-height: 1.5;
+      background: #fafafa;
+      color: #111827;
+      white-space: pre-wrap;
+      word-break: break-word;
     }
+
+    .pager {
+      padding: 8px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      background: var(--bg);
+    }
+
+    /* Right pane: Source PDF */
+    .pdf-pane {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: var(--surface);
+    }
+    .pdf-head {
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .pdf-url {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .pdf-open {
+      font-size: 12px;
+      color: var(--navy);
+      text-decoration: none;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .pdf-open:hover { text-decoration: underline; }
     .pdf-frame {
+      flex: 1;
       width: 100%;
-      height: 76vh;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      background: #eef1f5;
+      min-height: 480px;
+      border: none;
+      background: #e5e7eb;
     }
-    .source-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-bottom: 8px;
-      padding: 8px 10px;
-      background: #f8fafc;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      font-size: 12px;
-    }
-    .source-url {
-      word-break: break-all;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      color: var(--accent);
-    }
-    .pagination {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-top: 10px;
+
+    .msg-box {
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--muted);
       font-size: 12.5px;
     }
-    .status-msg { padding: 14px; color: var(--muted); text-align: center; }
-    .error-msg {
-      padding: 10px 12px;
+    .err-bar {
+      margin: 8px 16px 0;
+      padding: 8px 10px;
       background: #fef2f2;
       border: 1px solid #fecaca;
       color: #991b1b;
-      border-radius: 6px;
-      margin-bottom: 10px;
-      font-size: 13px;
+      border-radius: 5px;
+      font-size: 12px;
     }
   </style>
 </head>
 <body>
-  <header>
-    <div class="title-group">
-      <h1>Supreme Court of India — Cause List Extractor</h1>
-      <p>Live from <a href="https://www.sci.gov.in/cause-list/" target="_blank" rel="noopener">sci.gov.in/cause-list/</a> ("Cause List" section) with side-by-side source PDF verification</p>
+  <header class="topbar">
+    <div class="brand">
+      <strong>SCI Cause List Extractor</strong>
+      <a href="https://www.sci.gov.in/cause-list/" target="_blank" rel="noopener">sci.gov.in/cause-list/ ↗</a>
     </div>
-    <div class="controls">
-      <button class="primary" id="refreshBtn">Refresh Live Data</button>
+    <div class="topbar-right">
+      <span id="feedMeta">Connecting...</span>
+      <button class="btn-refresh" id="refreshBtn">Refresh Live</button>
     </div>
   </header>
 
-  <main class="container">
-    <section class="panel">
-      <div class="section-header">
-        <h2>Available Cause Lists (Live)</h2>
-        <span class="muted" id="feedMeta">Loading live index...</span>
+  <div class="workbench">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <div class="sidebar-title">
+          <span>Published Lists</span>
+          <span id="visibleCount"></span>
+        </div>
+        <div class="filter-stack" id="filterStack" style="display:none;">
+          <div class="kind-tabs" id="kindTabs"></div>
+          <select id="categoryFilter"></select>
+          <select id="courtFilter" style="display:none;"></select>
+        </div>
       </div>
       <div id="feedError"></div>
-      <div class="links-grid" id="linksGrid"></div>
-    </section>
+      <div class="list-scroll" id="linksGrid"></div>
+      <div class="sidebar-foot" id="emptyNote"></div>
+    </aside>
 
-    <section class="split-view" id="workspace" style="display:none;">
-      <!-- Left Pane: Structured Sequential Output -->
-      <div class="panel">
-        <div class="section-header">
-          <h2>Extracted Cause List (Sequential & Structured)</h2>
-          <div class="controls">
-            <label class="muted">Pages:
-              <select id="pageLimitSelect">
-                <option value="25">First 25 pages (fast)</option>
-                <option value="100">First 100 pages</option>
-                <option value="all">All pages</option>
-              </select>
-            </label>
-            <button id="viewTableBtn" class="active">Table View</button>
-            <button id="viewJsonBtn">JSON View</button>
-            <button id="downloadJsonBtn">Download JSON</button>
-          </div>
+    <!-- Center Pane: Structured Output -->
+    <section class="center-pane">
+      <div class="pane-head">
+        <div class="doc-title-row">
+          <h2 id="docTitle">Select a date on the left</h2>
+          <span class="doc-stats" id="resultStats"></span>
         </div>
-
-        <div id="extractError"></div>
-        <div id="metaBanner" class="meta-banner" style="display:none;"></div>
-
         <div class="toolbar">
-          <input type="text" id="searchInput" placeholder="Filter by SNo, Case No, Petitioner, Respondent, Advocate, IA..." />
-          <span class="muted" id="resultStats"></span>
-        </div>
-
-        <div id="loadingBox" class="status-msg" style="display:none;">Fetching and parsing PDF...</div>
-
-        <div id="tableContainer" class="table-wrap" style="display:none;">
-          <table>
-            <thead>
-              <tr>
-                <th style="width:72px;">SNo.</th>
-                <th style="width:165px;">Case No.</th>
-                <th>Petitioner / Respondent &amp; IAs</th>
-                <th style="width:230px;">Advocates</th>
-              </tr>
-            </thead>
-            <tbody id="casesBody"></tbody>
-          </table>
-        </div>
-
-        <pre id="jsonContainer" class="json-box" style="display:none;"></pre>
-
-        <div class="pagination" id="paginationBar" style="display:none;">
-          <button id="prevPageBtn">← Previous</button>
-          <span id="pageInfo" class="muted"></span>
-          <button id="nextPageBtn">Next →</button>
+          <input type="text" id="searchInput" placeholder="Filter by SNo, Case No, party, advocate, IA..." />
+          <select id="courtInsidePdfFilter" style="display:none;"></select>
+          <select id="pageLimitSelect" title="Pages to parse">
+            <option value="25">First 25 pages</option>
+            <option value="100">First 100 pages</option>
+            <option value="all">All pages</option>
+          </select>
+          <div class="btn-group">
+            <button id="viewTableBtn" class="active">Table</button>
+            <button id="viewJsonBtn">JSON</button>
+          </div>
+          <button id="downloadJsonBtn">Export JSON</button>
         </div>
       </div>
 
-      <!-- Right Pane: Official Source PDF -->
-      <div class="panel">
-        <div class="section-header">
-          <h2>Source PDF</h2>
-          <a id="openPdfLink" class="btn-link" href="#" target="_blank" rel="noopener">Open Official PDF ↗</a>
-        </div>
-        <div class="source-bar">
-          <span><strong>URL:</strong> <span id="sourceUrlText" class="source-url"></span></span>
-        </div>
-        <iframe id="pdfFrame" class="pdf-frame" title="Source Cause List PDF"></iframe>
+      <div id="extractError"></div>
+      <div class="data-scroll" id="dataScroll">
+        <div id="loadingBox" class="msg-box" style="display:none;">Fetching and parsing PDF...</div>
+        <table id="tableEl" style="display:none;">
+          <thead>
+            <tr>
+              <th>SNo.</th>
+              <th style="width:160px;">Case No.</th>
+              <th>Parties &amp; Applications</th>
+              <th style="width:220px;">Advocates</th>
+            </tr>
+          </thead>
+          <tbody id="casesBody"></tbody>
+        </table>
+        <pre id="jsonContainer" class="json-box" style="display:none;"></pre>
+      </div>
+
+      <div class="pager" id="paginationBar" style="display:none;">
+        <button id="prevPageBtn">Previous</button>
+        <span id="pageInfo"></span>
+        <button id="nextPageBtn">Next</button>
       </div>
     </section>
-  </main>
+
+    <div class="resizer" id="pdfResizer" title="Drag to resize Source PDF pane"></div>
+
+    <!-- Right Pane: Source PDF -->
+    <section class="pdf-pane">
+      <div class="pdf-head">
+        <span class="pdf-url" id="sourceUrlText">No PDF selected</span>
+        <a id="openPdfLink" class="pdf-open" href="#" target="_blank" rel="noopener" style="display:none;">Open PDF ↗</a>
+      </div>
+      <iframe id="pdfFrame" class="pdf-frame" title="Source Cause List PDF"></iframe>
+    </section>
+  </div>
 
   <script>
+    const ALL_SCI_CATEGORIES = [
+      "Judge — Miscellaneous",
+      "Judge — Regular",
+      "Chamber",
+      "Single Judge",
+      "Review & Curative",
+      "Registrar",
+      "Weekly",
+    ];
+
     const state = {
       links: [],
+      categoryFilter: "ALL",
+      kindFilter: "ALL",
+      courtFilter: "ALL",
       selectedUrl: null,
       extracted: null,
       filteredItems: [],
@@ -377,7 +580,7 @@
 
     const el = (id) => document.getElementById(id);
 
-    function escapeHtml(str) {
+    function esc(str) {
       return String(str ?? "")
         .replaceAll("&", "&amp;")
         .replaceAll("<", "&lt;")
@@ -385,46 +588,163 @@
         .replaceAll('"', "&quot;");
     }
 
-    async function loadLiveFeed() {
+    function titleCase(str) {
+      return String(str || "").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+    }
+
+    function friendlyCategory(item) {
+      const bench = titleCase(item.bench_category);
+      if (item.sub_category && item.sub_category.toUpperCase() !== "GENERAL") {
+        return `${bench} — ${titleCase(item.sub_category)}`;
+      }
+      return bench;
+    }
+
+    function friendlyKind(kind) {
+      const k = String(kind || "").toUpperCase();
+      if (k.includes("MAIN")) return { label: "Main", cls: "main" };
+      if (k.includes("ADVANCE")) return { label: "Advance", cls: "advance" };
+      return { label: "Suppl.", cls: "suppl" };
+    }
+
+    function friendlyDate(dateStr) {
+      const m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(String(dateStr || "").trim());
+      if (!m) return dateStr;
+      const dt = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+      if (Number.isNaN(dt.getTime())) return dateStr;
+      return dt.toLocaleDateString("en-IN", {
+        weekday: "short",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
+    }
+
+    async function loadLiveFeed(isManualRefresh = false) {
       el("refreshBtn").disabled = true;
       el("feedError").innerHTML = "";
-      el("feedMeta").textContent = "Fetching live data from sci.gov.in/cause-list/...";
+      el("feedMeta").textContent = "Fetching live...";
       try {
-        const res = await fetch("/api/cause-lists");
+        const endpoint = isManualRefresh ? "/api/cause-lists?refresh=true" : "/api/cause-lists";
+        const res = await fetch(endpoint);
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Failed to fetch live feed");
         state.links = data.links || [];
-        el("feedMeta").textContent = `${data.total_links} live PDF(s) found • Fetched ${new Date(data.fetched_at).toLocaleTimeString()}`;
+        el("feedMeta").textContent = `${data.total_links} live • ${new Date(data.fetched_at).toLocaleTimeString()}`;
+        buildFeedFilters();
         renderLinks();
-        if (state.links.length > 0 && !state.selectedUrl) {
-          selectCauseList(state.links[0].pdf_url);
+
+        const stillExists = state.links.some((l) => l.pdf_url === state.selectedUrl);
+        if (state.links.length > 0 && (!state.selectedUrl || !stillExists || isManualRefresh)) {
+          selectCauseList(stillExists ? state.selectedUrl : state.links[0].pdf_url);
         }
       } catch (err) {
-        el("feedError").innerHTML = `<div class="error-msg">${escapeHtml(err.message)}</div>`;
-        el("feedMeta").textContent = "Fetch failed";
+        el("feedError").innerHTML = `<div class="err-bar">${esc(err.message)}</div>`;
+        el("feedMeta").textContent = "Offline / error";
       } finally {
         el("refreshBtn").disabled = false;
       }
     }
 
-    function renderLinks() {
-      const grid = el("linksGrid");
+    function buildFeedFilters() {
       if (!state.links.length) {
-        grid.innerHTML = `<div class="status-msg">No Cause List PDF links currently listed on the website.</div>`;
+        el("filterStack").style.display = "none";
+        el("emptyNote").textContent = "";
         return;
       }
-      grid.innerHTML = state.links.map((item) => {
+      el("filterStack").style.display = "flex";
+
+      const catCounts = {};
+      const kinds = new Set();
+      const courts = new Set();
+      for (const lk of state.links) {
+        const cat = friendlyCategory(lk);
+        catCounts[cat] = (catCounts[cat] || 0) + 1;
+        kinds.add(friendlyKind(lk.list_kind).label);
+        courts.add(titleCase(lk.court_number));
+      }
+
+      // Kind tabs (only shown when >1 kind exists, or always clean All/Main/Advance)
+      state.kindFilter = "ALL";
+      const kindList = ["ALL", ...kinds];
+      el("kindTabs").innerHTML = kindList.map((k) => {
+        const lbl = k === "ALL" ? "All" : k;
+        return `<button type="button" class="kind-tab ${k === "ALL" ? "active" : ""}" data-kind="${esc(k)}">${esc(lbl)}</button>`;
+      }).join("");
+      el("kindTabs").querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.kindFilter = btn.dataset.kind;
+          el("kindTabs").querySelectorAll("button").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          renderLinks();
+        });
+      });
+
+      // Category dropdown (hide if only 1 category is live, to avoid pointless clicking)
+      const catSel = el("categoryFilter");
+      const cats = Object.entries(catCounts);
+      if (cats.length <= 1) {
+        catSel.style.display = "none";
+        state.categoryFilter = "ALL";
+      } else {
+        catSel.style.display = "block";
+        catSel.innerHTML = [
+          `<option value="ALL">All Categories (${state.links.length})</option>`,
+          ...cats.map(([c, n]) => `<option value="${esc(c)}">${esc(c)} (${n})</option>`),
+        ].join("");
+        state.categoryFilter = "ALL";
+      }
+
+      // Court dropdown (only show when >1 court appears on sci.gov.in)
+      const courtSel = el("courtFilter");
+      if (courts.size <= 1) {
+        courtSel.style.display = "none";
+        state.courtFilter = "ALL";
+      } else {
+        courtSel.style.display = "block";
+        courtSel.innerHTML = [
+          `<option value="ALL">All Courts</option>`,
+          ...[...courts].map((c) => `<option value="${esc(c)}">${esc(c)}</option>`),
+        ].join("");
+        state.courtFilter = "ALL";
+      }
+
+      const emptyCats = ALL_SCI_CATEGORIES.filter((c) => !catCounts[c]);
+      el("emptyNote").textContent = emptyCats.length
+        ? `No live PDFs today in: ${emptyCats.join(", ")}.`
+        : "";
+    }
+
+    function renderLinks() {
+      const visible = state.links.filter((lk) => {
+        if (state.categoryFilter !== "ALL" && friendlyCategory(lk) !== state.categoryFilter) return false;
+        if (state.kindFilter !== "ALL" && friendlyKind(lk.list_kind).label !== state.kindFilter) return false;
+        if (state.courtFilter !== "ALL" && titleCase(lk.court_number) !== state.courtFilter) return false;
+        return true;
+      });
+
+      el("visibleCount").textContent = `${visible.length}`;
+      const grid = el("linksGrid");
+      if (!visible.length) {
+        grid.innerHTML = `<div class="msg-box">No lists match filter.</div>`;
+        return;
+      }
+
+      grid.innerHTML = visible.map((item) => {
         const selected = item.pdf_url === state.selectedUrl ? "selected" : "";
+        const kind = friendlyKind(item.list_kind);
         return `
-          <button class="date-pill ${selected}" data-url="${escapeHtml(item.pdf_url)}">
-            <span class="pill-cat">${escapeHtml(item.bench_category)} · ${escapeHtml(item.sub_category)} · ${escapeHtml(item.list_kind)}</span>
-            <span class="pill-date">${escapeHtml(item.date_label)}</span>
-            <span class="pill-court">${escapeHtml(item.court_number)}</span>
+          <button class="date-row ${selected}" data-url="${esc(item.pdf_url)}">
+            <div class="date-row-top">
+              <span class="date-main">${esc(friendlyDate(item.date_label))}</span>
+              <span class="tag ${kind.cls}">${esc(kind.label)}</span>
+            </div>
+            <div class="date-sub">${esc(friendlyCategory(item))} · ${esc(titleCase(item.court_number))}</div>
           </button>
         `;
       }).join("");
 
-      grid.querySelectorAll(".date-pill").forEach((btn) => {
+      grid.querySelectorAll(".date-row").forEach((btn) => {
         btn.addEventListener("click", () => selectCauseList(btn.dataset.url));
       });
     }
@@ -434,9 +754,9 @@
       state.page = 1;
       renderLinks();
 
-      el("workspace").style.display = "grid";
       el("sourceUrlText").textContent = pdfUrl;
       el("openPdfLink").href = pdfUrl;
+      el("openPdfLink").style.display = "inline";
       el("pdfFrame").src = `/api/pdf?pdf_url=${encodeURIComponent(pdfUrl)}`;
 
       await fetchExtracted();
@@ -446,7 +766,7 @@
       if (!state.selectedUrl) return;
       el("extractError").innerHTML = "";
       el("loadingBox").style.display = "block";
-      el("tableContainer").style.display = "none";
+      el("tableEl").style.display = "none";
       el("jsonContainer").style.display = "none";
       el("paginationBar").style.display = "none";
 
@@ -459,56 +779,63 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Extraction failed");
         state.extracted = data;
-        renderMetaBanner();
+        el("docTitle").textContent =
+          [data.subtitle, data.list_reference].filter(Boolean).join(" · ") || data.title || "Cause List";
+        populateInsidePdfCourtFilter();
         applyFilter();
       } catch (err) {
-        el("extractError").innerHTML = `<div class="error-msg">${escapeHtml(err.message)}</div>`;
+        el("extractError").innerHTML = `<div class="err-bar">${esc(err.message)}</div>`;
       } finally {
         el("loadingBox").style.display = "none";
       }
     }
 
-    function renderMetaBanner() {
-      const d = state.extracted;
-      if (!d) return;
-      const parts = [d.title, d.subtitle, d.list_reference].filter(Boolean);
-      el("metaBanner").style.display = "block";
-      el("metaBanner").innerHTML = `
-        <strong>${escapeHtml(parts.join(" — ") || "Supreme Court Cause List")}</strong>
-        <div class="muted">
-          ${d.notice ? escapeHtml(d.notice) + " · " : ""}
-          Parsed <b>${d.pages_parsed}</b> of <b>${d.total_pages}</b> page(s) · <b>${d.total_items}</b> sequential matter(s)
-        </div>
-      `;
+    function populateInsidePdfCourtFilter() {
+      const items = state.extracted?.items || [];
+      const courts = [...new Set(items.map((i) => i.court_header).filter(Boolean))];
+      const sel = el("courtInsidePdfFilter");
+      if (courts.length <= 1) {
+        sel.style.display = "none";
+        sel.innerHTML = "";
+        return;
+      }
+      sel.style.display = "inline-block";
+      sel.innerHTML = [
+        `<option value="ALL">All Courts (${courts.length})</option>`,
+        ...courts.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`),
+      ].join("");
     }
 
     function applyFilter() {
       if (!state.extracted) return;
       const q = el("searchInput").value.trim().toLowerCase();
+      const courtSel = el("courtInsidePdfFilter");
+      const chosenCourt = courtSel.style.display !== "none" ? courtSel.value : "ALL";
       const all = state.extracted.items || [];
-      if (!q) {
-        state.filteredItems = all;
-      } else {
-        state.filteredItems = all.filter((it) => {
-          const hay = [
-            it.sno,
-            it.case_number,
-            it.section_code,
-            it.petitioner,
-            it.respondent,
-            ...(it.petitioner_advocates || []),
-            ...(it.respondent_advocates || []),
-            ...(it.remarks || []),
-            ...(it.interlocutory_applications || []),
-          ].join(" ").toLowerCase();
-          return hay.includes(q);
-        });
-      }
+
+      state.filteredItems = all.filter((it) => {
+        if (chosenCourt !== "ALL" && it.court_header !== chosenCourt) return false;
+        if (!q) return true;
+        const hay = [
+          it.sno,
+          it.case_number,
+          it.section_code,
+          it.court_header,
+          it.petitioner,
+          it.respondent,
+          ...(it.petitioner_advocates || []),
+          ...(it.respondent_advocates || []),
+          ...(it.remarks || []),
+          ...(it.interlocutory_applications || []),
+        ].join(" ").toLowerCase();
+        return hay.includes(q);
+      });
       state.page = 1;
       renderData();
     }
 
     function renderData() {
+      const d = state.extracted;
       const total = state.filteredItems.length;
       const totalPages = Math.max(1, Math.ceil(total / state.pageSize));
       if (state.page > totalPages) state.page = totalPages;
@@ -516,77 +843,71 @@
       const start = (state.page - 1) * state.pageSize;
       const slice = state.filteredItems.slice(start, start + state.pageSize);
 
-      el("resultStats").textContent = `Showing ${slice.length} of ${total} matter(s)`;
+      el("resultStats").textContent =
+        `${total} matter(s) · ${d.pages_parsed}/${d.total_pages} pages parsed`;
 
       if (state.viewMode === "table") {
-        el("tableContainer").style.display = "block";
+        el("tableEl").style.display = "table";
         el("jsonContainer").style.display = "none";
         el("casesBody").innerHTML = slice.map((it) => {
-          const connBadge = it.is_connected
-            ? `<div class="badge connected">Connected</div>`
+          const conn = it.is_connected ? `<div class="conn-label">Connected</div>` : "";
+          const sec = it.section_code ? `<div class="sec-code">${esc(it.section_code)}</div>` : "";
+          const stage = it.stage ? `<div class="sec-code">${esc(it.stage)}</div>` : "";
+          const remarks = (it.remarks || []).map((r) => `<div class="remark-line">${esc(r)}</div>`).join("");
+          const ias = (it.interlocutory_applications || []).length
+            ? `<ul class="ia-list">${it.interlocutory_applications.map((ia) => `<li>${esc(ia)}</li>`).join("")}</ul>`
             : "";
-          const secBadge = it.section_code
-            ? `<div class="badge">${escapeHtml(it.section_code)}</div>`
+          const petAdv = (it.petitioner_advocates || []).length
+            ? `<div class="adv-group"><div class="adv-lbl">Petitioner</div>${it.petitioner_advocates.map(esc).join("<br>")}</div>`
             : "";
-          const stageBadge = it.stage
-            ? `<div class="badge">${escapeHtml(it.stage)}</div>`
-            : "";
-          const remarksHtml = (it.remarks || []).length
-            ? `<div style="margin-top:4px;">${it.remarks.map((r) => `<span class="badge">${escapeHtml(r)}</span>`).join(" ")}</div>`
-            : "";
-          const iaHtml = (it.interlocutory_applications || []).length
-            ? `<ul class="ia-list">${it.interlocutory_applications.map((ia) => `<li>${escapeHtml(ia)}</li>`).join("")}</ul>`
-            : "";
-          const petAdvs = (it.petitioner_advocates || []).length
-            ? `<div class="adv-block"><div class="adv-role">Petitioner Adv:</div>${it.petitioner_advocates.map(escapeHtml).join("<br>")}</div>`
-            : "";
-          const respAdvs = (it.respondent_advocates || []).length
-            ? `<div class="adv-block"><div class="adv-role">Respondent Adv:</div>${it.respondent_advocates.map(escapeHtml).join("<br>")}</div>`
+          const respAdv = (it.respondent_advocates || []).length
+            ? `<div class="adv-group"><div class="adv-lbl">Respondent</div>${it.respondent_advocates.map(esc).join("<br>")}</div>`
             : "";
 
           return `
             <tr>
-              <td>
-                <strong>${escapeHtml(it.sno)}</strong>
-                <div class="muted">p.${it.page}</div>
-                ${connBadge}
+              <td class="sno-cell">
+                <div class="sno-num">${esc(it.sno)}</div>
+                <div class="page-ref">p.${it.page}</div>
+                ${conn}
               </td>
               <td>
-                <strong>${escapeHtml(it.case_number)}</strong>
-                ${secBadge}
-                ${stageBadge}
+                <div class="case-no">${esc(it.case_number)}</div>
+                ${sec}${stage}
               </td>
               <td>
-                <div><strong>${escapeHtml(it.petitioner)}</strong></div>
-                <div class="vs">Versus</div>
-                <div>${escapeHtml(it.respondent)}</div>
-                ${remarksHtml}
-                ${iaHtml}
+                <div><strong>${esc(it.petitioner)}</strong></div>
+                <div class="versus">v.</div>
+                <div>${esc(it.respondent)}</div>
+                ${remarks}${ias}
               </td>
-              <td>${petAdvs}${respAdvs}</td>
+              <td>${petAdv}${respAdv}</td>
             </tr>
           `;
-        }).join("") || `<tr><td colspan="4" class="status-msg">No matching matters found.</td></tr>`;
+        }).join("") || `<tr><td colspan="4" class="msg-box">No matching cases.</td></tr>`;
       } else {
-        el("tableContainer").style.display = "none";
+        el("tableEl").style.display = "none";
         el("jsonContainer").style.display = "block";
-        const previewPayload = {
-          ...state.extracted,
+        el("jsonContainer").textContent = JSON.stringify({
+          ...d,
           items: slice,
-          _showing_slice: `${start + 1}-${start + slice.length} of ${total}`,
-        };
-        el("jsonContainer").textContent = JSON.stringify(previewPayload, null, 2);
+          _showing: `${start + 1}-${start + slice.length} of ${total}`,
+        }, null, 2);
       }
 
       el("paginationBar").style.display = total > state.pageSize ? "flex" : "none";
       el("pageInfo").textContent = `Page ${state.page} of ${totalPages}`;
       el("prevPageBtn").disabled = state.page <= 1;
       el("nextPageBtn").disabled = state.page >= totalPages;
+      el("dataScroll").scrollTop = 0;
     }
 
-    el("refreshBtn").addEventListener("click", loadLiveFeed);
+    el("refreshBtn").addEventListener("click", () => loadLiveFeed(true));
+    el("categoryFilter").addEventListener("change", (e) => { state.categoryFilter = e.target.value; renderLinks(); });
+    el("courtFilter").addEventListener("change", (e) => { state.courtFilter = e.target.value; renderLinks(); });
     el("pageLimitSelect").addEventListener("change", fetchExtracted);
     el("searchInput").addEventListener("input", applyFilter);
+    el("courtInsidePdfFilter").addEventListener("change", applyFilter);
     el("prevPageBtn").addEventListener("click", () => { state.page--; renderData(); });
     el("nextPageBtn").addEventListener("click", () => { state.page++; renderData(); });
 
@@ -611,7 +932,47 @@
       a.click();
     });
 
-    loadLiveFeed();
+    // Draggable splitter for Source PDF width
+    (function setupPdfResizer() {
+      const workbench = document.querySelector(".workbench");
+      const resizer = el("pdfResizer");
+      const pdfFrame = el("pdfFrame");
+      const saved = localStorage.getItem("sci_pdf_width");
+      if (saved) workbench.style.setProperty("--pdf-width", saved);
+
+      let dragging = false;
+
+      resizer.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        dragging = true;
+        resizer.classList.add("dragging");
+        document.body.style.cursor = "col-resize";
+        document.body.style.userSelect = "none";
+        pdfFrame.style.pointerEvents = "none"; // prevent iframe from stealing mouse events
+      });
+
+      window.addEventListener("mousemove", (e) => {
+        if (!dragging) return;
+        const rect = workbench.getBoundingClientRect();
+        const minPdf = 260;
+        const maxPdf = Math.max(minPdf, rect.width - 260 - 300 - 6);
+        const newWidth = Math.min(maxPdf, Math.max(minPdf, rect.right - e.clientX));
+        const px = `${Math.round(newWidth)}px`;
+        workbench.style.setProperty("--pdf-width", px);
+        localStorage.setItem("sci_pdf_width", px);
+      });
+
+      window.addEventListener("mouseup", () => {
+        if (!dragging) return;
+        dragging = false;
+        resizer.classList.remove("dragging");
+        document.body.style.cursor = "";
+        document.body.style.userSelect = "";
+        pdfFrame.style.pointerEvents = "";
+      });
+    })();
+
+    loadLiveFeed(false);
   </script>
 </body>
 </html>

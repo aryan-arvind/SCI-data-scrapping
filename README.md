@@ -111,4 +111,4 @@ To run the test suite:
 - `GET /api/extract?pdf_url=<url>&max_pages=<n>` — Parses the selected PDF into sequential JSON (`max_pages` is optional; omit to parse all pages).
 - `GET /api/pdf?pdf_url=<url>` — Streams the official PDF inline so the browser can render it next to the extracted table.
 
-> **Security & Caching Notes:** Only HTTPS URLs on official Supreme Court / S3WaaS hosts (`api.sci.gov.in`, `webapi.sci.gov.in`, `www.sci.gov.in`, `sci.gov.in`, `cdn.s3waas.gov.in`) are accepted. Downloaded PDFs are cached in memory (up to 10 files) so switching page limits or viewing the PDF does not re-download the file; restart the server if SCI replaces a PDF in-place at the exact same URL.
+> **Security & Caching Notes:** Only HTTPS URLs on official Supreme Court / S3WaaS hosts (`api.sci.gov.in`, `webapi.sci.gov.in`, `www.sci.gov.in`, `sci.gov.in`, `cdn.s3waas.gov.in`) are accepted. Downloaded PDFs are cached in memory (up to 10 files) so switching page limits or viewing the PDF does not re-download the file; clicking **Refresh Live** clears the cache (`?refresh=true`) to re-fetch updated files cleanly.

@@ -50,8 +50,12 @@ async def home() -> FileResponse:
 
 
 @app.get("/api/cause-lists", response_model=CauseListFeed)
-async def get_live_cause_lists() -> CauseListFeed:
+async def get_live_cause_lists(
+    refresh: bool = Query(False, description="Clear cached PDFs when refreshing live index"),
+) -> CauseListFeed:
     """Fetch live available Cause List PDFs from https://www.sci.gov.in/cause-list/."""
+    if refresh:
+        _PDF_CACHE.clear()
     try:
         return await fetch_live_cause_list_feed()
     except Exception as exc:
