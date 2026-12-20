@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SCI Cause List — Live Extractor</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --border: #dfe3ea;
+      --text: #1c2430;
+      --muted: #5d697a;
+      --accent: #1d4ed8;
+      --accent-soft: #eff4ff;
+      --warn-bg: #fff8eb;
+      --warn-border: #f3d299;
+      --badge-bg: #eef2f7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .title-group h1 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 600;
+    }
+    .title-group p {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    button, .btn-link {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 7px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    button.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .container {
+      padding: 16px 20px;
+      max-width: 1680px;
+      margin: 0 auto;
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin-bottom: 16px;
+    }
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .section-header h2 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .muted { color: var(--muted); font-size: 12px; }
+    .links-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .date-pill {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #fafbfc;
+      cursor: pointer;
+      min-width: 165px;
+      text-align: left;
+    }
+    .date-pill:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .date-pill.selected {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      box-shadow: 0 0 0 1px var(--accent);
+    }
+    .date-pill .pill-cat {
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .date-pill .pill-date {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--accent);
+      margin-top: 2px;
+    }
+    .date-pill .pill-court {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .split-view {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 1080px) {
+      .split-view { grid-template-columns: 1fr; }
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    input[type="text"], select {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 13px;
+      background: #fff;
+      color: var(--text);
+    }
+    input[type="text"] { min-width: 240px; flex: 1; max-width: 380px; }
+    .meta-banner {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      font-size: 12.5px;
+    }
+    .meta-banner strong { display: block; font-size: 13.5px; }
+    .table-wrap {
+      overflow-x: auto;
+      max-height: 70vh;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    th, td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      text-align: left;
+    }
+    th {
+      position: sticky;
+      top: 0;
+      background: #f1f4f8;
+      font-weight: 600;
+      z-index: 1;
+    }
+    tr:hover td { background: #fafcff; }
+    .badge {
+      display: inline-block;
+      background: var(--badge-bg);
+      color: var(--text);
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-size: 11px;
+      font-weight: 600;
+      margin-top: 3px;
+    }
+    .badge.connected { background: var(--warn-bg); border: 1px solid var(--warn-border); }
+    .vs { color: var(--muted); font-style: italic; font-size: 11.5px; margin: 3px 0; }
+    .ia-list {
+      margin: 4px 0 0;
+      padding-left: 16px;
+      color: var(--muted);
+      font-size: 11.5px;
+    }
+    .adv-block { margin-bottom: 6px; }
+    .adv-role { font-size: 11px; font-weight: 600; color: var(--muted); }
+    pre.json-box {
+      margin: 0;
+      padding: 12px;
+      background: #0f172a;
+      color: #e2e8f0;
+      border-radius: 6px;
+      max-height: 70vh;
+      overflow: auto;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .pdf-frame {
+      width: 100%;
+      height: 76vh;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #eef1f5;
+    }
+    .source-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+      padding: 8px 10px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 12px;
+    }
+    .source-url {
+      word-break: break-all;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--accent);
+    }
+    .pagination {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 10px;
+      font-size: 12.5px;
+    }
+    .status-msg { padding: 14px; color: var(--muted); text-align: center; }
+    .error-msg {
+      padding: 10px 12px;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+      border-radius: 6px;
+      margin-bottom: 10px;
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title-group">
+      <h1>Supreme Court of India — Cause List Extractor</h1>
+      <p>Live from <a href="https://www.sci.gov.in/cause-list/" target="_blank" rel="noopener">sci.gov.in/cause-list/</a> ("Cause List" section) with side-by-side source PDF verification</p>
+    </div>
+    <div class="controls">
+      <button class="primary" id="refreshBtn">Refresh Live Data</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="panel">
+      <div class="section-header">
+        <h2>Available Cause Lists (Live)</h2>
+        <span class="muted" id="feedMeta">Loading live index...</span>
+      </div>
+      <div id="feedError"></div>
+      <div class="links-grid" id="linksGrid"></div>
+    </section>
+
+    <section class="split-view" id="workspace" style="display:none;">
+      <!-- Left Pane: Structured Sequential Output -->
+      <div class="panel">
+        <div class="section-header">
+          <h2>Extracted Cause List (Sequential & Structured)</h2>
+          <div class="controls">
+            <label class="muted">Pages:
+              <select id="pageLimitSelect">
+                <option value="25">First 25 pages (fast)</option>
+                <option value="100">First 100 pages</option>
+                <option value="all">All pages</option>
+              </select>
+            </label>
+            <button id="viewTableBtn" class="active">Table View</button>
+            <button id="viewJsonBtn">JSON View</button>
+            <button id="downloadJsonBtn">Download JSON</button>
+          </div>
+        </div>
+
+        <div id="extractError"></div>
+        <div id="metaBanner" class="meta-banner" style="display:none;"></div>
+
+        <div class="toolbar">
+          <input type="text" id="searchInput" placeholder="Filter by SNo, Case No, Petitioner, Respondent, Advocate, IA..." />
+          <span class="muted" id="resultStats"></span>
+        </div>
+
+        <div id="loadingBox" class="status-msg" style="display:none;">Fetching and parsing PDF...</div>
+
+        <div id="tableContainer" class="table-wrap" style="display:none;">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:72px;">SNo.</th>
+                <th style="width:165px;">Case No.</th>
+                <th>Petitioner / Respondent &amp; IAs</th>
+                <th style="width:230px;">Advocates</th>
+              </tr>
+            </thead>
+            <tbody id="casesBody"></tbody>
+          </table>
+        </div>
+
+        <pre id="jsonContainer" class="json-box" style="display:none;"></pre>
+
+        <div class="pagination" id="paginationBar" style="display:none;">
+          <button id="prevPageBtn">← Previous</button>
+          <span id="pageInfo" class="muted"></span>
+          <button id="nextPageBtn">Next →</button>
+        </div>
+      </div>
+
+      <!-- Right Pane: Official Source PDF -->
+      <div class="panel">
+        <div class="section-header">
+          <h2>Source PDF</h2>
+          <a id="openPdfLink" class="btn-link" href="#" target="_blank" rel="noopener">Open Official PDF ↗</a>
+        </div>
+        <div class="source-bar">
+          <span><strong>URL:</strong> <span id="sourceUrlText" class="source-url"></span></span>
+        </div>
+        <iframe id="pdfFrame" class="pdf-frame" title="Source Cause List PDF"></iframe>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const state = {
+      links: [],
+      selectedUrl: null,
+      extracted: null,
+      filteredItems: [],
+      viewMode: "table",
+      page: 1,
+      pageSize: 50,
+    };
+
+    const el = (id) => document.getElementById(id);
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    async function loadLiveFeed() {
+      el("refreshBtn").disabled = true;
+      el("feedError").innerHTML = "";
+      el("feedMeta").textContent = "Fetching live data from sci.gov.in/cause-list/...";
+      try {
+        const res = await fetch("/api/cause-lists");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Failed to fetch live feed");
+        state.links = data.links || [];
+        el("feedMeta").textContent = `${data.total_links} live PDF(s) found • Fetched ${new Date(data.fetched_at).toLocaleTimeString()}`;
+        renderLinks();
+        if (state.links.length > 0 && !state.selectedUrl) {
+          selectCauseList(state.links[0].pdf_url);
+        }
+      } catch (err) {
+        el("feedError").innerHTML = `<div class="error-msg">${escapeHtml(err.message)}</div>`;
+        el("feedMeta").textContent = "Fetch failed";
+      } finally {
+        el("refreshBtn").disabled = false;
+      }
+    }
+
+    function renderLinks() {
+      const grid = el("linksGrid");
+      if (!state.links.length) {
+        grid.innerHTML = `<div class="status-msg">No Cause List PDF links currently listed on the website.</div>`;
+        return;
+      }
+      grid.innerHTML = state.links.map((item) => {
+        const selected = item.pdf_url === state.selectedUrl ? "selected" : "";
+        return `
+          <button class="date-pill ${selected}" data-url="${escapeHtml(item.pdf_url)}">
+            <span class="pill-cat">${escapeHtml(item.bench_category)} · ${escapeHtml(item.sub_category)} · ${escapeHtml(item.list_kind)}</span>
+            <span class="pill-date">${escapeHtml(item.date_label)}</span>
+            <span class="pill-court">${escapeHtml(item.court_number)}</span>
+          </button>
+        `;
+      }).join("");
+
+      grid.querySelectorAll(".date-pill").forEach((btn) => {
+        btn.addEventListener("click", () => selectCauseList(btn.dataset.url));
+      });
+    }
+
+    async function selectCauseList(pdfUrl) {
+      state.selectedUrl = pdfUrl;
+      state.page = 1;
+      renderLinks();
+
+      el("workspace").style.display = "grid";
+      el("sourceUrlText").textContent = pdfUrl;
+      el("openPdfLink").href = pdfUrl;
+      el("pdfFrame").src = `/api/pdf?pdf_url=${encodeURIComponent(pdfUrl)}`;
+
+      await fetchExtracted();
+    }
+
+    async function fetchExtracted() {
+      if (!state.selectedUrl) return;
+      el("extractError").innerHTML = "";
+      el("loadingBox").style.display = "block";
+      el("tableContainer").style.display = "none";
+      el("jsonContainer").style.display = "none";
+      el("paginationBar").style.display = "none";
+
+      const limitVal = el("pageLimitSelect").value;
+      const qs = new URLSearchParams({ pdf_url: state.selectedUrl });
+      if (limitVal !== "all") qs.set("max_pages", limitVal);
+
+      try {
+        const res = await fetch(`/api/extract?${qs.toString()}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Extraction failed");
+        state.extracted = data;
+        renderMetaBanner();
+        applyFilter();
+      } catch (err) {
+        el("extractError").innerHTML = `<div class="error-msg">${escapeHtml(err.message)}</div>`;
+      } finally {
+        el("loadingBox").style.display = "none";
+      }
+    }
+
+    function renderMetaBanner() {
+      const d = state.extracted;
+      if (!d) return;
+      const parts = [d.title, d.subtitle, d.list_reference].filter(Boolean);
+      el("metaBanner").style.display = "block";
+      el("metaBanner").innerHTML = `
+        <strong>${escapeHtml(parts.join(" — ") || "Supreme Court Cause List")}</strong>
+        <div class="muted">
+          ${d.notice ? escapeHtml(d.notice) + " · " : ""}
+          Parsed <b>${d.pages_parsed}</b> of <b>${d.total_pages}</b> page(s) · <b>${d.total_items}</b> sequential matter(s)
+        </div>
+      `;
+    }
+
+    function applyFilter() {
+      if (!state.extracted) return;
+      const q = el("searchInput").value.trim().toLowerCase();
+      const all = state.extracted.items || [];
+      if (!q) {
+        state.filteredItems = all;
+      } else {
+        state.filteredItems = all.filter((it) => {
+          const hay = [
+            it.sno,
+            it.case_number,
+            it.section_code,
+            it.petitioner,
+            it.respondent,
+            ...(it.petitioner_advocates || []),
+            ...(it.respondent_advocates || []),
+            ...(it.remarks || []),
+            ...(it.interlocutory_applications || []),
+          ].join(" ").toLowerCase();
+          return hay.includes(q);
+        });
+      }
+      state.page = 1;
+      renderData();
+    }
+
+    function renderData() {
+      const total = state.filteredItems.length;
+      const totalPages = Math.max(1, Math.ceil(total / state.pageSize));
+      if (state.page > totalPages) state.page = totalPages;
+
+      const start = (state.page - 1) * state.pageSize;
+      const slice = state.filteredItems.slice(start, start + state.pageSize);
+
+      el("resultStats").textContent = `Showing ${slice.length} of ${total} matter(s)`;
+
+      if (state.viewMode === "table") {
+        el("tableContainer").style.display = "block";
+        el("jsonContainer").style.display = "none";
+        el("casesBody").innerHTML = slice.map((it) => {
+          const connBadge = it.is_connected
+            ? `<div class="badge connected">Connected</div>`
+            : "";
+          const secBadge = it.section_code
+            ? `<div class="badge">${escapeHtml(it.section_code)}</div>`
+            : "";
+          const stageBadge = it.stage
+            ? `<div class="badge">${escapeHtml(it.stage)}</div>`
+            : "";
+          const remarksHtml = (it.remarks || []).length
+            ? `<div style="margin-top:4px;">${it.remarks.map((r) => `<span class="badge">${escapeHtml(r)}</span>`).join(" ")}</div>`
+            : "";
+          const iaHtml = (it.interlocutory_applications || []).length
+            ? `<ul class="ia-list">${it.interlocutory_applications.map((ia) => `<li>${escapeHtml(ia)}</li>`).join("")}</ul>`
+            : "";
+          const petAdvs = (it.petitioner_advocates || []).length
+            ? `<div class="adv-block"><div class="adv-role">Petitioner Adv:</div>${it.petitioner_advocates.map(escapeHtml).join("<br>")}</div>`
+            : "";
+          const respAdvs = (it.respondent_advocates || []).length
+            ? `<div class="adv-block"><div class="adv-role">Respondent Adv:</div>${it.respondent_advocates.map(escapeHtml).join("<br>")}</div>`
+            : "";
+
+          return `
+            <tr>
+              <td>
+                <strong>${escapeHtml(it.sno)}</strong>
+                <div class="muted">p.${it.page}</div>
+                ${connBadge}
+              </td>
+              <td>
+                <strong>${escapeHtml(it.case_number)}</strong>
+                ${secBadge}
+                ${stageBadge}
+              </td>
+              <td>
+                <div><strong>${escapeHtml(it.petitioner)}</strong></div>
+                <div class="vs">Versus</div>
+                <div>${escapeHtml(it.respondent)}</div>
+                ${remarksHtml}
+                ${iaHtml}
+              </td>
+              <td>${petAdvs}${respAdvs}</td>
+            </tr>
+          `;
+        }).join("") || `<tr><td colspan="4" class="status-msg">No matching matters found.</td></tr>`;
+      } else {
+        el("tableContainer").style.display = "none";
+        el("jsonContainer").style.display = "block";
+        const previewPayload = {
+          ...state.extracted,
+          items: slice,
+          _showing_slice: `${start + 1}-${start + slice.length} of ${total}`,
+        };
+        el("jsonContainer").textContent = JSON.stringify(previewPayload, null, 2);
+      }
+
+      el("paginationBar").style.display = total > state.pageSize ? "flex" : "none";
+      el("pageInfo").textContent = `Page ${state.page} of ${totalPages}`;
+      el("prevPageBtn").disabled = state.page <= 1;
+      el("nextPageBtn").disabled = state.page >= totalPages;
+    }
+
+    el("refreshBtn").addEventListener("click", loadLiveFeed);
+    el("pageLimitSelect").addEventListener("change", fetchExtracted);
+    el("searchInput").addEventListener("input", applyFilter);
+    el("prevPageBtn").addEventListener("click", () => { state.page--; renderData(); });
+    el("nextPageBtn").addEventListener("click", () => { state.page++; renderData(); });
+
+    el("viewTableBtn").addEventListener("click", () => {
+      state.viewMode = "table";
+      el("viewTableBtn").classList.add("active");
+      el("viewJsonBtn").classList.remove("active");
+      renderData();
+    });
+    el("viewJsonBtn").addEventListener("click", () => {
+      state.viewMode = "json";
+      el("viewJsonBtn").classList.add("active");
+      el("viewTableBtn").classList.remove("active");
+      renderData();
+    });
+    el("downloadJsonBtn").addEventListener("click", () => {
+      if (!state.extracted) return;
+      const blob = new Blob([JSON.stringify(state.extracted, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `sci_cause_list_${(state.extracted.subtitle || "extracted").replace(/[^a-z0-9]+/gi, "_")}.json`;
+      a.click();
+    });
+
+    loadLiveFeed();
+  </script>
+</body>
+</html>
