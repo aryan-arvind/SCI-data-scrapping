@@ -471,6 +471,7 @@
       <a href="https://www.sci.gov.in/cause-list/" target="_blank" rel="noopener">sci.gov.in/cause-list/ ↗</a>
     </div>
     <div class="topbar-right">
+      <span class="tag" id="dbBadge" title="PostgreSQL storage status">DB: checking...</span>
       <span id="feedMeta">Connecting...</span>
       <button class="btn-refresh" id="refreshBtn">Refresh Live</button>
     </div>
@@ -620,6 +621,26 @@
       });
     }
 
+    async function refreshDbStatus() {
+      const badge = el("dbBadge");
+      try {
+        const res = await fetch("/api/db-status");
+        const st = await res.json();
+        if (st.connected) {
+          badge.className = "tag main";
+          badge.textContent = `PostgreSQL: ${st.stored_lists} list(s) · ${st.stored_items} cases`;
+          badge.title = "PostgreSQL connected and storing fetched cause lists";
+        } else {
+          badge.className = "tag";
+          badge.textContent = "PostgreSQL: offline";
+          badge.title = st.error || "Start PostgreSQL (docker compose up -d) to persist extracted data";
+        }
+      } catch {
+        badge.className = "tag";
+        badge.textContent = "PostgreSQL: offline";
+      }
+    }
+
     async function loadLiveFeed(isManualRefresh = false) {
       el("refreshBtn").disabled = true;
       el("feedError").innerHTML = "";
@@ -636,13 +657,14 @@
 
         const stillExists = state.links.some((l) => l.pdf_url === state.selectedUrl);
         if (state.links.length > 0 && (!state.selectedUrl || !stillExists || isManualRefresh)) {
-          selectCauseList(stillExists ? state.selectedUrl : state.links[0].pdf_url);
+          selectCauseList(stillExists ? state.selectedUrl : state.links[0].pdf_url, isManualRefresh);
         }
       } catch (err) {
         el("feedError").innerHTML = `<div class="err-bar">${esc(err.message)}</div>`;
         el("feedMeta").textContent = "Offline / error";
       } finally {
         el("refreshBtn").disabled = false;
+        refreshDbStatus();
       }
     }
 
@@ -749,7 +771,7 @@
       });
     }
 
-    async function selectCauseList(pdfUrl) {
+    async function selectCauseList(pdfUrl, forceRefresh = false) {
       state.selectedUrl = pdfUrl;
       state.page = 1;
       renderLinks();
@@ -759,10 +781,10 @@
       el("openPdfLink").style.display = "inline";
       el("pdfFrame").src = `/api/pdf?pdf_url=${encodeURIComponent(pdfUrl)}`;
 
-      await fetchExtracted();
+      await fetchExtracted(forceRefresh);
     }
 
-    async function fetchExtracted() {
+    async function fetchExtracted(forceRefresh = false) {
       if (!state.selectedUrl) return;
       el("extractError").innerHTML = "";
       el("loadingBox").style.display = "block";
@@ -773,6 +795,7 @@
       const limitVal = el("pageLimitSelect").value;
       const qs = new URLSearchParams({ pdf_url: state.selectedUrl });
       if (limitVal !== "all") qs.set("max_pages", limitVal);
+      if (forceRefresh) qs.set("refresh", "true");
 
       try {
         const res = await fetch(`/api/extract?${qs.toString()}`);
@@ -783,6 +806,7 @@
           [data.subtitle, data.list_reference].filter(Boolean).join(" · ") || data.title || "Cause List";
         populateInsidePdfCourtFilter();
         applyFilter();
+        refreshDbStatus();
       } catch (err) {
         el("extractError").innerHTML = `<div class="err-bar">${esc(err.message)}</div>`;
       } finally {
@@ -905,7 +929,7 @@
     el("refreshBtn").addEventListener("click", () => loadLiveFeed(true));
     el("categoryFilter").addEventListener("change", (e) => { state.categoryFilter = e.target.value; renderLinks(); });
     el("courtFilter").addEventListener("change", (e) => { state.courtFilter = e.target.value; renderLinks(); });
-    el("pageLimitSelect").addEventListener("change", fetchExtracted);
+    el("pageLimitSelect").addEventListener("change", () => fetchExtracted(false));
     el("searchInput").addEventListener("input", applyFilter);
     el("courtInsidePdfFilter").addEventListener("change", applyFilter);
     el("prevPageBtn").addEventListener("click", () => { state.page--; renderData(); });

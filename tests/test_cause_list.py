@@ -155,3 +155,124 @@ def test_ui_home_and_bad_pdf_url_rejected() -> None:
 
     bad = client.get("/api/extract", params={"pdf_url": "https://example.com/x.pdf"})
     assert bad.status_code == 400
+
+
+def test_db_status_and_stored_endpoints_graceful_offline() -> None:
+    client = TestClient(app)
+    st = client.get("/api/db-status")
+    assert st.status_code == 200
+    payload = st.json()
+    assert "connected" in payload
+    assert "stored_lists" in payload
+    assert "stored_items" in payload
+
+    stored = client.get("/api/stored")
+    assert stored.status_code == 200
+    assert "lists" in stored.json()
+
+
+def test_database_save_and_read_roundtrip(monkeypatch: pytest.MonkeyPatch) -> None:
+    import db as db_mod
+
+    state_store: dict[str, object] = {}
+
+    class FakeCursor:
+        def __init__(self) -> None:
+            self.result: object = None
+
+        def __enter__(self) -> "FakeCursor":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def execute(self, sql: str, params: tuple | None = None) -> None:
+            s = " ".join(sql.split()).lower()
+            if s.startswith("insert into cause_lists"):
+                assert params is not None
+                state_store["header"] = {
+                    "id": 1,
+                    "pdf_url": params[0],
+                    "title": params[1],
+                    "subtitle": params[2],
+                    "list_reference": params[3],
+                    "notice": params[4],
+                    "total_pages": params[5],
+                    "pages_parsed": params[6],
+                    "total_items": params[7],
+                }
+                self.result = {"id": 1}
+            elif s.startswith("delete from cause_list_items"):
+                state_store["items"] = []
+            elif "from cause_lists where pdf_url" in s:
+                self.result = state_store.get("header")
+            elif "from cause_list_items" in s:
+                items = list(state_store.get("items", []))  # type: ignore[arg-type]
+                if params and len(params) == 2:
+                    items = [it for it in items if it["page"] <= params[1]]
+                self.result = items
+
+        def executemany(self, _sql: str, rows: list[tuple]) -> None:
+            saved = []
+            for r in rows:
+                saved.append(
+                    {
+                        "sequence": r[1],
+                        "sno": r[2],
+                        "is_connected": r[3],
+                        "parent_sno": r[4],
+                        "page": r[5],
+                        "court_header": r[6],
+                        "stage": r[7],
+                        "case_number": r[8],
+                        "section_code": r[9],
+                        "petitioner": r[10],
+                        "respondent": r[11],
+                        "petitioner_advocates": r[12].obj,
+                        "respondent_advocates": r[13].obj,
+                        "remarks": r[14].obj,
+                        "interlocutory_applications": r[15].obj,
+                    }
+                )
+            state_store["items"] = saved
+
+        def fetchone(self) -> object:
+            return self.result
+
+        def fetchall(self) -> list:
+            return list(self.result or [])  # type: ignore[arg-type]
+
+    class FakeConn:
+        def __enter__(self) -> "FakeConn":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def cursor(self) -> FakeCursor:
+            return FakeCursor()
+
+        def commit(self) -> None:
+            return None
+
+    monkeypatch.setattr(db_mod.psycopg, "connect", lambda *_a, **_kw: FakeConn())
+
+    extracted = parse_cause_list_pdf(
+        _build_sample_cause_list_pdf(), pdf_url="https://api.sci.gov.in/test.pdf"
+    )
+    database = db_mod.Database("postgresql://fake/test")
+    assert database.save_extracted_cause_list(extracted) is True
+
+    loaded = database.get_extracted_cause_list("https://api.sci.gov.in/test.pdf")
+    assert loaded is not None
+    assert loaded.total_items == 3
+    assert loaded.items[2].sno == "156.7"
+    assert loaded.items[2].is_connected is True
+
+    page1_only = database.get_extracted_cause_list(
+        "https://api.sci.gov.in/test.pdf", max_pages=1
+    )
+    assert page1_only is not None
+    assert page1_only.pages_parsed == 1
+    assert page1_only.total_items == 2
+
