@@ -10,6 +10,8 @@ import pymupdf as fitz
 from models import CaseItem, ExtractedCauseList
 
 SNO_RE = re.compile(r"^\d+(?:\.\d*)?$")
+SNO_PREFIX_RE = re.compile(r"^(\d+(?:\.\d*)?)(?:\s+(.+))?$")
+SNO_DOT_CONT_RE = re.compile(r"^(\.\d+)(?:\s+(.+))?$")
 IA_START_RE = re.compile(r"^IA\s+No\.?\s*\d+", re.IGNORECASE)
 SECTION_CODE_RE = re.compile(r"^(?:[IVX]+(?:-[A-Z0-9]+)?|PIL-W|PIL)$")
 FOOTER_RE = re.compile(
@@ -288,38 +290,79 @@ def parse_cause_list_pdf(
                         active_court_lines = [ln.text]
                     continue
 
-                # Column 1: Serial No. -> starts a new matter in sequence (handles wrapped "156.\n3")
-                if ln.x0 < sno_max and SNO_RE.match(ln.text):
-                    sno_val = ln.text.strip()
+                # Column 1: Serial No. -> starts a new matter in sequence
+                # Handles:
+                #   - standalone SNo ("1", "71.1", "156.")
+                #   - wrapped continuations ("156." + "7", "71.1" + "0" -> "71.10", "1604" + ".1" -> "1604.1")
+                #   - combined SNo + Case/Connected line ("71.5 Connected", "1046 C.A. No. 13157/2025")
+                if ln.x0 < sno_max:
+                    raw_sno_line = ln.text.strip()
+                    dot_cont = SNO_DOT_CONT_RE.match(raw_sno_line)
                     if (
-                        current is not None
+                        dot_cont
+                        and current is not None
                         and pending_sno_line is not None
                         and pending_sno_line[0] == page_num
                         and 0 < (ln.y0 - pending_sno_line[1]) <= 16.0
-                        and sno_val.isdigit()
                     ):
-                        current.sno = current.sno + sno_val
+                        current.sno = current.sno + dot_cont.group(1)
                         current.is_connected = True
                         current.parent_sno = current.sno.split(".")[0]
                         pending_sno_line = None
+                        rem = (dot_cont.group(2) or "").strip()
+                        if rem:
+                            if rem.lower() == "connected":
+                                current.is_connected = True
+                            else:
+                                current.case_lines.append(rem)
                         continue
 
-                    if current is not None:
-                        items.append(current)
-                    seq += 1
-                    is_conn = "." in sno_val
-                    parent = sno_val.split(".")[0] if is_conn else None
-                    current = _ItemBuilder(
-                        sequence=seq,
-                        sno=sno_val,
-                        page=page_num,
-                        court_header=" | ".join(active_court_lines) if active_court_lines else None,
-                        stage=active_stage,
-                        is_connected=is_conn,
-                        parent_sno=parent,
-                    )
-                    pending_sno_line = (page_num, ln.y0) if sno_val.endswith(".") else None
-                    continue
+                    sno_match = SNO_PREFIX_RE.match(raw_sno_line)
+                    if sno_match:
+                        sno_val = sno_match.group(1)
+                        rem = (sno_match.group(2) or "").strip()
+
+                        if (
+                            not rem
+                            and current is not None
+                            and pending_sno_line is not None
+                            and pending_sno_line[0] == page_num
+                            and 0 < (ln.y0 - pending_sno_line[1]) <= 16.0
+                            and sno_val.isdigit()
+                            and "." in current.sno
+                        ):
+                            current.sno = current.sno + sno_val
+                            current.is_connected = True
+                            current.parent_sno = current.sno.split(".")[0]
+                            pending_sno_line = None
+                            continue
+
+                        if current is not None:
+                            items.append(current)
+                        seq += 1
+                        is_conn = "." in sno_val
+                        parent = sno_val.split(".")[0] if is_conn else None
+                        current = _ItemBuilder(
+                            sequence=seq,
+                            sno=sno_val,
+                            page=page_num,
+                            court_header=" | ".join(active_court_lines) if active_court_lines else None,
+                            stage=active_stage,
+                            is_connected=is_conn,
+                            parent_sno=parent,
+                        )
+                        pending_sno_line = (page_num, ln.y0) if not rem else None
+                        if rem:
+                            if rem.lower() == "connected":
+                                current.is_connected = True
+                            elif rem.lower().startswith("connected "):
+                                current.is_connected = True
+                                rest_case = rem[10:].strip()
+                                if rest_case:
+                                    current.case_lines.append(rest_case)
+                            else:
+                                current.case_lines.append(rem)
+                        continue
 
                 if current is None:
                     continue

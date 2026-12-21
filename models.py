@@ -54,4 +54,6 @@ class ExtractedCauseList(BaseModel):
     total_pages: int
     pages_parsed: int
     total_items: int
+    updated_at: str | None = None
+    pdf_sha256: str | None = None
     items: list[CaseItem] = Field(default_factory=list)

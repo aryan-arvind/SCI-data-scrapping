@@ -276,3 +276,135 @@ def test_database_save_and_read_roundtrip(monkeypatch: pytest.MonkeyPatch) -> No
     assert page1_only.pages_parsed == 1
     assert page1_only.total_items == 2
 
+
+def test_sync_status_endpoint_and_sse_broadcast(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    import app as app_mod
+    from models import CauseListFeed, CauseListLink
+    from scraper import PdfFetchResult
+
+    client = TestClient(app)
+    resp = client.get("/api/sync-status")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "enabled" in body
+    assert "interval_seconds" in body
+    assert body["interval_seconds"] == 600
+
+    pdf_bytes = _build_sample_cause_list_pdf()
+    sample_url = "https://api.sci.gov.in/jonew/cl/2026-12-21/M_J_1.pdf"
+
+    async def fake_feed() -> CauseListFeed:
+        return CauseListFeed(
+            source_url="https://www.sci.gov.in/cause-list/",
+            fetched_at="2026-12-21T05:00:00+00:00",
+            total_links=1,
+            links=[
+                CauseListLink(
+                    court_number="ALL COURTS",
+                    bench_category="JUDGE",
+                    sub_category="MISCELLANEOUS",
+                    list_kind="MAIN",
+                    date_label="21-12-2026",
+                    pdf_url=sample_url,
+                )
+            ],
+        )
+
+    async def fake_pdf(url: str, **_kw: object) -> PdfFetchResult:
+        return PdfFetchResult(
+            content=pdf_bytes,
+            not_modified=False,
+            etag='"v1"',
+            last_modified="Mon, 21 Dec 2026 05:00:00 GMT",
+            sha256="abc123",
+        )
+
+    class FakeDb:
+        def sync_feed_links(self, _links: list) -> dict:
+            return {"saved": True, "added_urls": [sample_url], "removed_urls": []}
+
+        def get_pdf_metadata(self, _url: str) -> dict | None:
+            return {"pdf_etag": '"v0"', "pdf_last_modified": None, "pdf_sha256": "oldhash", "total_pages": 2, "pages_parsed": 2}
+
+        def touch_pdf_checked(self, *_a: object, **_kw: object) -> bool:
+            return True
+
+        def save_extracted_cause_list(self, *_a: object, **_kw: object) -> bool:
+            return True
+
+        def get_status(self) -> dict:
+            return {"connected": True, "stored_lists": 1, "live_links": 1, "stored_items": 3, "error": None}
+
+    monkeypatch.setattr(app_mod, "fetch_live_cause_list_feed", fake_feed)
+    monkeypatch.setattr(app_mod, "fetch_pdf_conditional", fake_pdf)
+
+    mgr = app_mod.LiveSyncManager(FakeDb())  # type: ignore[arg-type]
+    q = mgr.subscribe()
+    res = asyncio.run(mgr.sync_once(force=False))
+    assert res["changed"] is True
+    assert res["last_added"] == [sample_url]
+    assert res["last_updated"] == [sample_url]
+
+    events = []
+    while not q.empty():
+        events.append(q.get_nowait()[0])
+    assert "feed_updated" in events
+    mgr.unsubscribe(q)
+
+
+def test_parse_cause_list_pdf_four_digit_and_wrapped_connected_snos() -> None:
+    doc = fitz.open()
+    p = doc.new_page()
+    p.insert_text((43, 60), "SNo. Case No.", fontsize=9)
+    p.insert_text((184, 60), "Petitioner / Respondent", fontsize=9)
+    p.insert_text((426, 60), "Advocate", fontsize=9)
+
+    # Combined "71.5 Connected"
+    p.insert_text((43, 90), "71.5 Connected", fontsize=9)
+    p.insert_text((69, 100), "SLP(C) No. 5127/2018", fontsize=9)
+    p.insert_text((69, 110), "IV-B", fontsize=9)
+    p.insert_text((184, 90), "PET A", fontsize=9)
+    p.insert_text((184, 102), "Versus", fontsize=9)
+    p.insert_text((184, 114), "RESP A", fontsize=9)
+
+    # Wrapped "71.1" + "0" -> "71.10"
+    p.insert_text((43, 140), "71.1", fontsize=9)
+    p.insert_text((43, 150), "0", fontsize=9)
+    p.insert_text((69, 140), "Connected", fontsize=9)
+    p.insert_text((69, 150), "SLP(C) No. 5123/2018", fontsize=9)
+    p.insert_text((69, 160), "IV-B", fontsize=9)
+    p.insert_text((184, 140), "PET B", fontsize=9)
+    p.insert_text((184, 152), "Versus", fontsize=9)
+    p.insert_text((184, 164), "RESP B", fontsize=9)
+
+    # 4-digit combined "1604 SLP(Crl) No. 7115/2026"
+    p.insert_text((43, 190), "1604 SLP(Crl) No. 7115/2026", fontsize=9)
+    p.insert_text((69, 200), "II-A", fontsize=9)
+    p.insert_text((184, 190), "PET C", fontsize=9)
+    p.insert_text((184, 202), "Versus", fontsize=9)
+    p.insert_text((184, 214), "RESP C", fontsize=9)
+
+    # 4-digit wrapped "1604" + ".1" -> "1604.1"
+    p.insert_text((43, 240), "1604", fontsize=9)
+    p.insert_text((43, 250), ".1", fontsize=9)
+    p.insert_text((69, 240), "Connected", fontsize=9)
+    p.insert_text((69, 250), "SLP(Crl) No. 12621/2026", fontsize=9)
+    p.insert_text((69, 260), "II-A", fontsize=9)
+    p.insert_text((184, 240), "PET D", fontsize=9)
+    p.insert_text((184, 252), "Versus", fontsize=9)
+    p.insert_text((184, 264), "RESP D", fontsize=9)
+
+    data = doc.tobytes()
+    doc.close()
+
+    extracted = parse_cause_list_pdf(data, pdf_url="https://api.sci.gov.in/test4d.pdf")
+    assert [it.sno for it in extracted.items] == ["71.5", "71.10", "1604", "1604.1"]
+    assert [it.is_connected for it in extracted.items] == [True, True, False, True]
+    assert extracted.items[0].case_number == "SLP(C) No. 5127/2018"
+    assert extracted.items[1].parent_sno == "71"
+    assert extracted.items[2].case_number == "SLP(Crl) No. 7115/2026"
+    assert extracted.items[3].case_number == "SLP(Crl) No. 12621/2026"
+
+
+

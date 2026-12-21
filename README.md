@@ -1,6 +1,6 @@
 # SCI Cause List Scraper & Structured Extractor
 
-A lightweight web tool that fetches live Supreme Court of India cause lists from [`sci.gov.in/cause-list/`](https://www.sci.gov.in/cause-list/), parses the linked PDFs into structured, sequentially ordered records stored in **PostgreSQL**, and displays the extracted data side-by-side with the original source PDF.
+A lightweight web tool that fetches live Supreme Court of India cause lists from [`sci.gov.in/cause-list/`](https://www.sci.gov.in/cause-list/), automatically syncs changes into **PostgreSQL** via conditional HTTP + SHA-256 checks, parses the linked PDFs into structured, sequentially ordered records, and pushes live updates to the browser alongside the original source PDF.
 
 ---
 
@@ -16,14 +16,13 @@ To get clean, ordered data without relying on an LLM, the parser reads exact `(x
 
 ```mermaid
 flowchart LR
-    A["sci.gov.in/cause-list/ (Live HTML)"] -->|"BeautifulSoup parses glance table"| B["Available Date & PDF Links"]
-    B -->|"Upsert metadata"| DB[("PostgreSQL (cause_lists & cause_list_items)")]
-    B -->|"User clicks a date"| C["FastAPI Backend (/api/extract & /api/pdf)"]
-    C -->|"Check DB first; else download + parse"| D["SCI Official PDF (api.sci.gov.in)"]
+    A["sci.gov.in/cause-list/ (Live HTML)"] -->|"BeautifulSoup parses glance table"| B["LiveSyncManager (10m poll + manual)"]
+    B -->|"Track active/removed links"| DB[("PostgreSQL (cause_lists & cause_list_items)")]
+    B -->|"ETag / Last-Modified / SHA-256 check"| D["SCI Official PDF (api.sci.gov.in)"]
     D -->|"PyMuPDF (x, y) coordinate parser"| E["Structured JSON (SNo sequence, Parties, Advocates, IAs)"]
     E -->|"Atomic save"| DB
-    C -->|"Inline PDF proxy"| F["Right Pane: Source PDF Viewer"]
-    E --> G["Center Pane: Searchable Table / JSON + Export"]
+    B -->|"SSE push (/api/events)"| G["Center Pane: Live Table / JSON + Export"]
+    D -->|"Inline PDF proxy (/api/pdf)"| F["Right Pane: Source PDF Viewer"]
 ```
 
 ---
@@ -49,6 +48,11 @@ erDiagram
         int total_pages
         int pages_parsed
         int total_items
+        boolean is_active
+        text pdf_etag
+        text pdf_last_modified
+        text pdf_sha256
+        timestamptz last_checked_at
         timestamptz fetched_at
         timestamptz updated_at
     }
@@ -94,7 +98,8 @@ flowchart TD
 
 Key edge cases handled in `parser.py`:
 - **Page-break continuation:** Remarks and `IA No.` lines that spill onto the top of the next page attach to the active case until the next serial number appears.
-- **Wrapped sub-serial numbers:** Connected cases like `156.7` often wrap across two lines (`156.` then `7`) with `Connected` in the next column; these merge back into `sno: "156.7"` with `is_connected: true` and `parent_sno: "156"`.
+- **Wrapped & combined serial numbers:** Connected cases like `156.7` (`156.` + `7`), `71.10` (`71.1` + `0`), `1604.1` (`1604` + `.1`), and combined lines like `71.5 Connected` are merged back accurately with `is_connected: true` and `parent_sno`.
+- **4-digit serial numbers:** Serial numbers `1000+` that merge with the next column in PyMuPDF (e.g., `1046 C.A. No. 13157/2025`, `2234 SLP(C) No. ...`) are split cleanly into `sno` and `case_number` instead of merging into the preceding case.
 - **Wrapped words & hyphens:** Lines ending in a hyphen inside words (such as `PETITIONER-IN-` + `PERSON[IMPL]`) join cleanly without extra spaces.
 
 ---
@@ -103,13 +108,13 @@ Key edge cases handled in `parser.py`:
 
 | Layer | Technology | Why it is used |
 | :--- | :--- | :--- |
-| **Backend & API** | Python 3.12, FastAPI, Uvicorn | Fast async endpoints, automatic schema validation, serves static UI |
-| **Database** | PostgreSQL 16, `psycopg` v3 | Relational storage for cause lists and sequential cases (`JSONB` for advocate/IA lists, indexed by `case_number` and `sno`) |
-| **Live Web Scraping** | `httpx`, BeautifulSoup4 | Fetches live HTML from `sci.gov.in/cause-list/` and maps the 14 `causelist-glance` columns (`rowspan`-aware) |
+| **Backend & API** | Python 3.12, FastAPI, Uvicorn | Fast async endpoints, background live-sync task (`LiveSyncManager`), SSE stream, automatic schema validation |
+| **Database** | PostgreSQL 16, `psycopg` v3 | Relational storage for cause lists and sequential cases (`JSONB` for advocate/IA lists, `is_active` & SHA-256 change tracking, indexed by `case_number` and `sno`) |
+| **Live Web Scraping** | `httpx`, BeautifulSoup4 | Fetches live HTML from `sci.gov.in/cause-list/`, maps the 14 `causelist-glance` columns (`rowspan`-aware), and performs conditional PDF fetches (`If-None-Match` / `If-Modified-Since` + SHA-256) |
 | **PDF Parsing** | PyMuPDF (`pymupdf`) | Extracts text lines with exact `(x0, y0, x1, y1)` bounding boxes quickly (parses a ~490-page PDF in a few seconds) |
 | **Data Models** | Pydantic v2 | Enforces a clean output contract (`CauseListFeed`, `ExtractedCauseList`, `CaseItem`) |
-| **Frontend UI** | Vanilla HTML / CSS / JS | Zero build step; 3-pane workbench with resizable PDF viewer, search, pagination, and JSON export |
-| **Testing** | `pytest` | Verifies HTML table parsing, host allowlist checks, multi-page PDF sequence, DB roundtrips, and FastAPI routes |
+| **Frontend UI** | Vanilla HTML / CSS / JS | Zero build step; 3-pane workbench with resizable PDF viewer, live SSE auto-updates, sync status badge, search, pagination, and JSON export |
+| **Testing** | `pytest` | Verifies HTML table parsing, host allowlist checks, multi-page & 4-digit PDF sequence, live sync SSE broadcast, DB roundtrips, and FastAPI routes |
 
 ---
 
@@ -117,18 +122,18 @@ Key edge cases handled in `parser.py`:
 
 ```text
 sci_cause_list/
-├── app.py                # FastAPI routes, DB integration, PDF cache
-├── db.py                 # PostgreSQL repository & schema initialization
-├── schema.sql            # PostgreSQL tables & indexes
-├── scraper.py            # Live HTML fetcher & URL host allowlist
+├── app.py                # FastAPI routes, LiveSyncManager, SSE, DB integration, PDF cache
+├── db.py                 # PostgreSQL repository, change tracking & schema initialization
+├── schema.sql            # PostgreSQL tables, indexes & safe ALTER TABLE migrations
+├── scraper.py            # Live HTML fetcher, conditional PDF fetch & URL host allowlist
 ├── parser.py             # Spatial (x, y) sequential PDF parser
 ├── models.py             # Pydantic schemas
 ├── static/
-│   └── index.html        # 3-pane UI (Index + Table/JSON + Resizable Source PDF)
+│   └── index.html        # 3-pane UI (Index + Table/JSON + Resizable Source PDF + SSE)
 ├── tests/
 │   └── test_cause_list.py
 ├── docker-compose.yml    # One-command local PostgreSQL 16 container
-├── .env.example          # Sample DATABASE_URL configuration
+├── .env.example          # Sample DATABASE_URL & live sync configuration
 ├── pyproject.toml
 └── run.bat               # Windows shortcut to start server or run tests
 ```
@@ -145,11 +150,15 @@ docker compose up -d
 ```
 
 **Option B — Existing PostgreSQL server:**
-Copy `.env.example` to `.env` and set `DATABASE_URL`:
+Copy `.env.example` to `.env` and set `DATABASE_URL` (and optional live-sync settings):
 ```text
 DATABASE_URL=postgresql://user:password@host:5432/sci_cause_list
+SYNC_ENABLED=true
+SYNC_ON_STARTUP=true
+SYNC_INTERVAL_SECONDS=600
+AUTO_PARSE_NEW_PDFS=true
 ```
-*(Tables are created automatically from `schema.sql` when the app starts. If PostgreSQL is offline, the app still runs and flags `PostgreSQL: offline` in the header.)*
+*(Tables and migrations are applied automatically from `schema.sql` when the app starts. If PostgreSQL is offline, the app still runs and flags `PostgreSQL: offline` in the header.)*
 
 ### 2. Install & Run
 
@@ -174,10 +183,13 @@ To run the test suite:
 
 ## API Endpoints
 
-- `GET /api/cause-lists?refresh=false` — Fetches live HTML from `https://www.sci.gov.in/cause-list/`, upserts links into `cause_lists`, and returns published PDFs.
-- `GET /api/extract?pdf_url=<url>&max_pages=<n>&refresh=false` — Serves from PostgreSQL if already parsed; otherwise parses the PDF into sequential JSON and saves all items to PostgreSQL.
-- `GET /api/pdf?pdf_url=<url>` — Streams the official PDF inline so the browser can render it next to the extracted table.
-- `GET /api/db-status` — Returns PostgreSQL connection state and total stored lists/cases.
-- `GET /api/stored` — Lists all cause lists currently stored in PostgreSQL.
+- `GET /api/cause-lists?refresh=false` — Fetches live HTML from `https://www.sci.gov.in/cause-list/`, syncs active/removed links in `cause_lists`, and returns published PDFs.
+- `GET /api/extract?pdf_url=<url>&max_pages=<n>&refresh=false` — Serves from PostgreSQL if already parsed; otherwise parses the PDF into sequential JSON and saves all items + HTTP validators/SHA-256 to PostgreSQL.
+- `GET /api/pdf?pdf_url=<url>&refresh=false` — Streams the official PDF inline so the browser can render it next to the extracted table.
+- `GET /api/db-status` — Returns PostgreSQL connection state, live link count, and total stored lists/cases.
+- `GET /api/stored` — Lists all cause lists currently stored in PostgreSQL (including `is_active`, `pdf_sha256`, and `last_checked_at`).
+- `GET /api/sync-status` — Returns background live-sync configuration, last/next sync timestamps, and latest detected changes.
+- `POST /api/sync-now?force=false` — Runs an immediate sync check against `sci.gov.in`, updates PostgreSQL on new/changed/removed PDFs, and notifies connected clients.
+- `GET /api/events` — Server-Sent Events (`text/event-stream`) endpoint pushing live `sync_status` and `feed_updated` events to open browser tabs.
 
-> **Security & Caching Notes:** Only HTTPS URLs on official Supreme Court / S3WaaS hosts (`api.sci.gov.in`, `webapi.sci.gov.in`, `www.sci.gov.in`, `sci.gov.in`, `cdn.s3waas.gov.in`) are accepted. Clicking **Refresh Live** passes `refresh=true` to bypass both the in-memory PDF cache and stored DB cache so any in-place updates on SCI are re-fetched and re-saved.
+> **Security & Caching Notes:** Only HTTPS URLs on official Supreme Court / S3WaaS hosts (`api.sci.gov.in`, `webapi.sci.gov.in`, `www.sci.gov.in`, `sci.gov.in`, `cdn.s3waas.gov.in`) are accepted. Background polling runs every 10 minutes by default (`SYNC_INTERVAL_SECONDS=600`) using conditional HTTP requests (`If-None-Match` / `If-Modified-Since`) and SHA-256 hashing so unchanged PDFs aren't re-parsed while in-place updates are automatically detected, saved, and pushed to open UIs. Clicking **Refresh Live** triggers `POST /api/sync-now?force=true` to bypass caches and re-sync immediately.

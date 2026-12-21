@@ -240,6 +240,29 @@
       background: var(--surface);
     }
     .tag.main { color: var(--navy); border-color: #bfdbfe; background: var(--navy-soft); }
+    .tag.live-ok { color: #065f46; border-color: #a7f3d0; background: #ecfdf5; }
+    .tag.live-busy { color: #92400e; border-color: #fde68a; background: #fffbeb; }
+    .tag.live-err { color: #991b1b; border-color: #fecaca; background: #fef2f2; }
+    .live-banner {
+      margin: 8px 16px 0;
+      padding: 7px 10px;
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      color: #065f46;
+      border-radius: 5px;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .live-banner button {
+      border: none;
+      background: transparent;
+      color: #065f46;
+      padding: 0 4px;
+      font-size: 14px;
+    }
     .date-sub {
       font-size: 11.5px;
       color: var(--muted);
@@ -471,6 +494,7 @@
       <a href="https://www.sci.gov.in/cause-list/" target="_blank" rel="noopener">sci.gov.in/cause-list/ ↗</a>
     </div>
     <div class="topbar-right">
+      <span class="tag" id="syncBadge" title="Automatic live sync status">Sync: connecting...</span>
       <span class="tag" id="dbBadge" title="PostgreSQL storage status">DB: checking...</span>
       <span id="feedMeta">Connecting...</span>
       <button class="btn-refresh" id="refreshBtn">Refresh Live</button>
@@ -519,6 +543,7 @@
         </div>
       </div>
 
+      <div id="liveBanner"></div>
       <div id="extractError"></div>
       <div class="data-scroll" id="dataScroll">
         <div id="loadingBox" class="msg-box" style="display:none;">Fetching and parsing PDF...</div>
@@ -621,15 +646,52 @@
       });
     }
 
-    async function refreshDbStatus() {
+    function formatInterval(seconds) {
+      const s = Number(seconds || 0);
+      if (s <= 0) return "off";
+      if (s % 60 === 0) return `${s / 60}m`;
+      return `${s}s`;
+    }
+
+    function updateSyncBadge(st) {
+      const badge = el("syncBadge");
+      if (!badge || !st) return;
+      const lastStr = st.last_sync_at ? new Date(st.last_sync_at).toLocaleTimeString() : "never";
+      const nextStr = st.next_sync_at ? new Date(st.next_sync_at).toLocaleTimeString() : "manual";
+      if (st.syncing) {
+        badge.className = "tag live-busy";
+        badge.textContent = "Live sync: checking...";
+        badge.title = `Checking sci.gov.in for changes (last: ${lastStr})`;
+      } else if (st.last_error) {
+        badge.className = "tag live-err";
+        badge.textContent = "Live sync: error";
+        badge.title = `Last error: ${st.last_error} · Last attempt: ${lastStr}`;
+      } else if (st.enabled) {
+        badge.className = "tag live-ok";
+        badge.textContent = `Live sync: ${formatInterval(st.interval_seconds)}`;
+        badge.title = `Auto-checking sci.gov.in every ${formatInterval(st.interval_seconds)} · Last: ${lastStr} · Next: ${nextStr}`;
+      } else {
+        badge.className = "tag";
+        badge.textContent = "Live sync: off";
+        badge.title = "Background polling disabled";
+      }
+    }
+
+    function showLiveBanner(message) {
+      const box = el("liveBanner");
+      if (!box) return;
+      box.innerHTML = `<div class="live-banner"><span>${esc(message)}</span><button type="button" aria-label="Dismiss">&times;</button></div>`;
+      box.querySelector("button").addEventListener("click", () => { box.innerHTML = ""; });
+    }
+
+    async function refreshDbStatus(preloaded) {
       const badge = el("dbBadge");
       try {
-        const res = await fetch("/api/db-status");
-        const st = await res.json();
+        const st = preloaded || await (await fetch("/api/db-status")).json();
         if (st.connected) {
           badge.className = "tag main";
           badge.textContent = `PostgreSQL: ${st.stored_lists} list(s) · ${st.stored_items} cases`;
-          badge.title = "PostgreSQL connected and storing fetched cause lists";
+          badge.title = `PostgreSQL connected · ${st.live_links ?? st.stored_lists} live link(s)`;
         } else {
           badge.className = "tag";
           badge.textContent = "PostgreSQL: offline";
@@ -641,23 +703,39 @@
       }
     }
 
-    async function loadLiveFeed(isManualRefresh = false) {
+    async function loadLiveFeed(isManualRefresh = false, { skipAutoExtract = false } = {}) {
       el("refreshBtn").disabled = true;
       el("feedError").innerHTML = "";
-      el("feedMeta").textContent = "Fetching live...";
+      el("feedMeta").textContent = isManualRefresh ? "Syncing live..." : "Fetching live...";
       try {
+        if (isManualRefresh) {
+          await fetch("/api/sync-now?force=true", { method: "POST" });
+        }
         const endpoint = isManualRefresh ? "/api/cause-lists?refresh=true" : "/api/cause-lists";
         const res = await fetch(endpoint);
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Failed to fetch live feed");
         state.links = data.links || [];
         el("feedMeta").textContent = `${data.total_links} live • ${new Date(data.fetched_at).toLocaleTimeString()}`;
+        const prevCat = state.categoryFilter;
+        const prevKind = state.kindFilter;
+        const prevCourt = state.courtFilter;
         buildFeedFilters();
+        if (skipAutoExtract) {
+          state.categoryFilter = prevCat;
+          state.kindFilter = prevKind;
+          state.courtFilter = prevCourt;
+          if ([...el("categoryFilter").options].some((o) => o.value === prevCat)) el("categoryFilter").value = prevCat;
+          if ([...el("courtFilter").options].some((o) => o.value === prevCourt)) el("courtFilter").value = prevCourt;
+          el("kindTabs").querySelectorAll("button").forEach((b) => {
+            b.classList.toggle("active", b.dataset.kind === prevKind);
+          });
+        }
         renderLinks();
 
         const stillExists = state.links.some((l) => l.pdf_url === state.selectedUrl);
-        if (state.links.length > 0 && (!state.selectedUrl || !stillExists || isManualRefresh)) {
-          selectCauseList(stillExists ? state.selectedUrl : state.links[0].pdf_url, isManualRefresh);
+        if (!skipAutoExtract && state.links.length > 0 && (!state.selectedUrl || !stillExists || isManualRefresh)) {
+          selectCauseList(stillExists ? state.selectedUrl : state.links[0].pdf_url, false);
         }
       } catch (err) {
         el("feedError").innerHTML = `<div class="err-bar">${esc(err.message)}</div>`;
@@ -666,6 +744,48 @@
         el("refreshBtn").disabled = false;
         refreshDbStatus();
       }
+    }
+
+    function connectLiveEvents() {
+      if (typeof EventSource === "undefined") return;
+      const es = new EventSource("/api/events");
+      es.addEventListener("sync_status", (evt) => {
+        try { updateSyncBadge(JSON.parse(evt.data)); } catch {}
+      });
+      es.addEventListener("feed_updated", async (evt) => {
+        try {
+          const payload = JSON.parse(evt.data);
+          const added = payload.added_urls || [];
+          const updated = payload.updated_urls || [];
+          const removed = payload.removed_urls || [];
+          if (payload.db_status) refreshDbStatus(payload.db_status);
+
+          const parts = [];
+          if (added.length) parts.push(`${added.length} new`);
+          if (updated.length) parts.push(`${updated.length} updated`);
+          if (removed.length) parts.push(`${removed.length} removed`);
+          const stamp = payload.fetched_at ? new Date(payload.fetched_at).toLocaleTimeString() : "now";
+          if (parts.length) {
+            showLiveBanner(`Updated from sci.gov.in (${parts.join(", ")}) at ${stamp} — refreshed automatically.`);
+          }
+
+          await loadLiveFeed(false, { skipAutoExtract: true });
+          const stillExists = state.links.some((l) => l.pdf_url === state.selectedUrl);
+          if (state.selectedUrl && updated.includes(state.selectedUrl)) {
+            el("pdfFrame").src = `/api/pdf?pdf_url=${encodeURIComponent(state.selectedUrl)}&v=${Date.now()}`;
+            await fetchExtracted(false);
+          } else if (state.links.length > 0 && (!state.selectedUrl || !stillExists)) {
+            await selectCauseList(state.links[0].pdf_url, false);
+          }
+        } catch {}
+      });
+      es.onerror = () => {
+        const badge = el("syncBadge");
+        if (badge) {
+          badge.className = "tag";
+          badge.textContent = "Live sync: reconnecting...";
+        }
+      };
     }
 
     function buildFeedFilters() {
@@ -779,7 +899,7 @@
       el("sourceUrlText").textContent = pdfUrl;
       el("openPdfLink").href = pdfUrl;
       el("openPdfLink").style.display = "inline";
-      el("pdfFrame").src = `/api/pdf?pdf_url=${encodeURIComponent(pdfUrl)}`;
+      el("pdfFrame").src = `/api/pdf?pdf_url=${encodeURIComponent(pdfUrl)}${forceRefresh ? `&refresh=true&v=${Date.now()}` : ""}`;
 
       await fetchExtracted(forceRefresh);
     }
@@ -997,6 +1117,7 @@
     })();
 
     loadLiveFeed(false);
+    connectLiveEvents();
   </script>
 </body>
 </html>

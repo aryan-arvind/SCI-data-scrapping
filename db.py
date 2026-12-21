@@ -66,14 +66,16 @@ class Database:
                         """
                         SELECT
                           (SELECT COUNT(*) FROM cause_lists WHERE total_items IS NOT NULL) AS stored_lists,
+                          (SELECT COUNT(*) FROM cause_lists WHERE is_active = TRUE) AS live_links,
                           (SELECT COUNT(*) FROM cause_list_items) AS stored_items
                         """
                     )
-                    row = cur.fetchone() or {"stored_lists": 0, "stored_items": 0}
+                    row = cur.fetchone() or {"stored_lists": 0, "live_links": 0, "stored_items": 0}
             self.last_error = None
             return {
                 "connected": True,
                 "stored_lists": int(row["stored_lists"]),
+                "live_links": int(row["live_links"]),
                 "stored_items": int(row["stored_items"]),
                 "error": None,
             }
@@ -82,44 +84,131 @@ class Database:
             return {
                 "connected": False,
                 "stored_lists": 0,
+                "live_links": 0,
                 "stored_items": 0,
                 "error": str(exc),
+            }
+
+    def sync_feed_links(self, links: list[CauseListLink]) -> dict[str, Any]:
+        """Upsert live Cause List links and report added/removed URLs."""
+        live_urls = [lk.pdf_url for lk in links]
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT pdf_url FROM cause_lists WHERE is_active = TRUE")
+                    prev_active = {row["pdf_url"] for row in cur.fetchall()}
+
+                    cur.execute("SELECT pdf_url FROM cause_lists")
+                    existing_all = {row["pdf_url"] for row in cur.fetchall()}
+
+                    if links:
+                        cur.executemany(
+                            """
+                            INSERT INTO cause_lists (
+                                pdf_url, court_number, bench_category, sub_category,
+                                list_kind, date_label, is_active, last_checked_at,
+                                fetched_at, updated_at
+                            )
+                            VALUES (%s, %s, %s, %s, %s, %s, TRUE, NOW(), NOW(), NOW())
+                            ON CONFLICT (pdf_url) DO UPDATE SET
+                                court_number    = EXCLUDED.court_number,
+                                bench_category  = EXCLUDED.bench_category,
+                                sub_category    = EXCLUDED.sub_category,
+                                list_kind       = EXCLUDED.list_kind,
+                                date_label      = EXCLUDED.date_label,
+                                is_active       = TRUE,
+                                last_checked_at = NOW(),
+                                fetched_at      = NOW()
+                            """,
+                            [
+                                (
+                                    lk.pdf_url,
+                                    lk.court_number,
+                                    lk.bench_category,
+                                    lk.sub_category,
+                                    lk.list_kind,
+                                    lk.date_label,
+                                )
+                                for lk in links
+                            ],
+                        )
+                        cur.execute(
+                            """
+                            UPDATE cause_lists
+                            SET is_active = FALSE, last_checked_at = NOW()
+                            WHERE is_active = TRUE AND NOT (pdf_url = ANY(%s))
+                            """,
+                            (live_urls,),
+                        )
+                conn.commit()
+            self.last_error = None
+            live_set = set(live_urls)
+            added = [u for u in live_urls if u not in prev_active]
+            brand_new = [u for u in live_urls if u not in existing_all]
+            removed = sorted(prev_active - live_set) if live_urls else []
+            return {
+                "saved": True,
+                "added_urls": added,
+                "brand_new_urls": brand_new,
+                "removed_urls": removed,
+            }
+        except Exception as exc:
+            self.last_error = str(exc)
+            return {
+                "saved": False,
+                "added_urls": [],
+                "brand_new_urls": [],
+                "removed_urls": [],
             }
 
     def save_feed_links(self, links: list[CauseListLink]) -> bool:
         """Upsert live Cause List metadata links discovered from sci.gov.in."""
         if not links:
             return True
+        return bool(self.sync_feed_links(links)["saved"])
+
+    def get_pdf_metadata(self, pdf_url: str) -> dict[str, Any] | None:
+        """Fetch stored HTTP validators, hash, and parse state for a PDF URL."""
         try:
             with self._connect() as conn:
                 with conn.cursor() as cur:
-                    cur.executemany(
+                    cur.execute(
                         """
-                        INSERT INTO cause_lists (
-                            pdf_url, court_number, bench_category, sub_category,
-                            list_kind, date_label, fetched_at, updated_at
-                        )
-                        VALUES (%s, %s, %s, %s, %s, %s, NOW(), NOW())
-                        ON CONFLICT (pdf_url) DO UPDATE SET
-                            court_number   = EXCLUDED.court_number,
-                            bench_category = EXCLUDED.bench_category,
-                            sub_category   = EXCLUDED.sub_category,
-                            list_kind      = EXCLUDED.list_kind,
-                            date_label     = EXCLUDED.date_label,
-                            fetched_at     = NOW(),
-                            updated_at     = NOW()
+                        SELECT pdf_url, pdf_etag, pdf_last_modified, pdf_sha256,
+                               total_pages, pages_parsed, total_items,
+                               last_checked_at, updated_at
+                        FROM cause_lists
+                        WHERE pdf_url = %s
                         """,
-                        [
-                            (
-                                lk.pdf_url,
-                                lk.court_number,
-                                lk.bench_category,
-                                lk.sub_category,
-                                lk.list_kind,
-                                lk.date_label,
-                            )
-                            for lk in links
-                        ],
+                        (pdf_url,),
+                    )
+                    row = cur.fetchone()
+            self.last_error = None
+            return dict(row) if row else None
+        except Exception as exc:
+            self.last_error = str(exc)
+            return None
+
+    def touch_pdf_checked(
+        self,
+        pdf_url: str,
+        *,
+        etag: str | None = None,
+        last_modified: str | None = None,
+    ) -> bool:
+        """Update last_checked_at (and optional validators) when a PDF is unchanged."""
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        UPDATE cause_lists
+                        SET last_checked_at   = NOW(),
+                            pdf_etag          = COALESCE(%s, pdf_etag),
+                            pdf_last_modified = COALESCE(%s, pdf_last_modified)
+                        WHERE pdf_url = %s
+                        """,
+                        (etag, last_modified, pdf_url),
                     )
                 conn.commit()
             self.last_error = None
@@ -128,8 +217,16 @@ class Database:
             self.last_error = str(exc)
             return False
 
-    def save_extracted_cause_list(self, extracted: ExtractedCauseList) -> bool:
+    def save_extracted_cause_list(
+        self,
+        extracted: ExtractedCauseList,
+        *,
+        etag: str | None = None,
+        last_modified: str | None = None,
+        sha256: str | None = None,
+    ) -> bool:
         """Atomically store/update a parsed Cause List and all its sequential items."""
+        pdf_sha = sha256 or extracted.pdf_sha256
         try:
             with self._connect() as conn:
                 with conn.cursor() as cur:
@@ -137,18 +234,24 @@ class Database:
                         """
                         INSERT INTO cause_lists (
                             pdf_url, title, subtitle, list_reference, notice,
-                            total_pages, pages_parsed, total_items, updated_at
+                            total_pages, pages_parsed, total_items,
+                            pdf_etag, pdf_last_modified, pdf_sha256,
+                            is_active, last_checked_at, updated_at
                         )
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE, NOW(), NOW())
                         ON CONFLICT (pdf_url) DO UPDATE SET
-                            title          = EXCLUDED.title,
-                            subtitle       = EXCLUDED.subtitle,
-                            list_reference = EXCLUDED.list_reference,
-                            notice         = EXCLUDED.notice,
-                            total_pages    = EXCLUDED.total_pages,
-                            pages_parsed   = EXCLUDED.pages_parsed,
-                            total_items    = EXCLUDED.total_items,
-                            updated_at     = NOW()
+                            title             = EXCLUDED.title,
+                            subtitle          = EXCLUDED.subtitle,
+                            list_reference    = EXCLUDED.list_reference,
+                            notice            = EXCLUDED.notice,
+                            total_pages       = EXCLUDED.total_pages,
+                            pages_parsed      = EXCLUDED.pages_parsed,
+                            total_items       = EXCLUDED.total_items,
+                            pdf_etag          = COALESCE(EXCLUDED.pdf_etag, cause_lists.pdf_etag),
+                            pdf_last_modified = COALESCE(EXCLUDED.pdf_last_modified, cause_lists.pdf_last_modified),
+                            pdf_sha256        = COALESCE(EXCLUDED.pdf_sha256, cause_lists.pdf_sha256),
+                            last_checked_at   = NOW(),
+                            updated_at        = NOW()
                         RETURNING id
                         """,
                         (
@@ -160,6 +263,9 @@ class Database:
                             extracted.total_pages,
                             extracted.pages_parsed,
                             extracted.total_items,
+                            etag,
+                            last_modified,
+                            pdf_sha,
                         ),
                     )
                     cause_list_id = cur.fetchone()["id"]
@@ -224,7 +330,8 @@ class Database:
                     cur.execute(
                         """
                         SELECT id, pdf_url, title, subtitle, list_reference, notice,
-                               total_pages, pages_parsed, total_items
+                               total_pages, pages_parsed, total_items,
+                               pdf_sha256, updated_at
                         FROM cause_lists
                         WHERE pdf_url = %s AND pages_parsed IS NOT NULL
                         """,
@@ -276,6 +383,7 @@ class Database:
             returned_pages = (
                 min(total_pages, max_pages) if max_pages is not None else pages_parsed
             )
+            upd = header.get("updated_at")
             return ExtractedCauseList(
                 pdf_url=header["pdf_url"],
                 title=header["title"],
@@ -285,6 +393,8 @@ class Database:
                 total_pages=total_pages,
                 pages_parsed=returned_pages,
                 total_items=len(items),
+                updated_at=upd.isoformat() if hasattr(upd, "isoformat") else upd,
+                pdf_sha256=header.get("pdf_sha256"),
                 items=items,
             )
         except Exception as exc:
@@ -300,7 +410,8 @@ class Database:
                         """
                         SELECT pdf_url, court_number, bench_category, sub_category,
                                list_kind, date_label, title, subtitle, list_reference,
-                               total_pages, pages_parsed, total_items, updated_at
+                               total_pages, pages_parsed, total_items,
+                               is_active, pdf_sha256, last_checked_at, updated_at
                         FROM cause_lists
                         WHERE total_items IS NOT NULL
                         ORDER BY updated_at DESC

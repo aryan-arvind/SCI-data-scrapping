@@ -15,9 +15,21 @@ CREATE TABLE IF NOT EXISTS cause_lists (
     total_pages     INTEGER,
     pages_parsed    INTEGER,
     total_items     INTEGER,
+    is_active       BOOLEAN NOT NULL DEFAULT TRUE,
+    pdf_etag        TEXT,
+    pdf_last_modified TEXT,
+    pdf_sha256      TEXT,
+    last_checked_at TIMESTAMPTZ,
     fetched_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Safe migrations for existing databases
+ALTER TABLE cause_lists ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE cause_lists ADD COLUMN IF NOT EXISTS pdf_etag TEXT;
+ALTER TABLE cause_lists ADD COLUMN IF NOT EXISTS pdf_last_modified TEXT;
+ALTER TABLE cause_lists ADD COLUMN IF NOT EXISTS pdf_sha256 TEXT;
+ALTER TABLE cause_lists ADD COLUMN IF NOT EXISTS last_checked_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS cause_list_items (
     id                          SERIAL PRIMARY KEY,

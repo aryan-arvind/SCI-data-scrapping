@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timezone
+import hashlib
 from urllib.parse import urlparse
 
 import httpx
@@ -119,10 +121,53 @@ async def fetch_live_cause_list_feed() -> CauseListFeed:
     return parse_glance_html(resp.text, source_url=SCI_CAUSE_LIST_URL)
 
 
+@dataclass
+class PdfFetchResult:
+    """Result of a conditional or full PDF download from SCI."""
+
+    content: bytes | None
+    not_modified: bool
+    etag: str | None = None
+    last_modified: str | None = None
+    sha256: str | None = None
+
+
+async def fetch_pdf_conditional(
+    pdf_url: str,
+    *,
+    etag: str | None = None,
+    last_modified: str | None = None,
+) -> PdfFetchResult:
+    """Download a verified SCI PDF using conditional headers when available."""
+    clean_url = validate_sci_pdf_url(pdf_url)
+    req_headers = dict(HEADERS)
+    if etag:
+        req_headers["If-None-Match"] = etag
+    if last_modified:
+        req_headers["If-Modified-Since"] = last_modified
+
+    async with httpx.AsyncClient(headers=req_headers, timeout=45.0, follow_redirects=True) as client:
+        resp = await client.get(clean_url)
+        if resp.status_code == 304:
+            return PdfFetchResult(
+                content=None,
+                not_modified=True,
+                etag=resp.headers.get("ETag") or etag,
+                last_modified=resp.headers.get("Last-Modified") or last_modified,
+            )
+        resp.raise_for_status()
+        content = resp.content
+        return PdfFetchResult(
+            content=content,
+            not_modified=False,
+            etag=resp.headers.get("ETag"),
+            last_modified=resp.headers.get("Last-Modified"),
+            sha256=hashlib.sha256(content).hexdigest(),
+        )
+
+
 async def fetch_pdf_bytes(pdf_url: str) -> bytes:
     """Download a verified SCI PDF into bytes."""
-    clean_url = validate_sci_pdf_url(pdf_url)
-    async with httpx.AsyncClient(headers=HEADERS, timeout=45.0, follow_redirects=True) as client:
-        resp = await client.get(clean_url)
-        resp.raise_for_status()
-        return resp.content
+    result = await fetch_pdf_conditional(pdf_url)
+    assert result.content is not None
+    return result.content
